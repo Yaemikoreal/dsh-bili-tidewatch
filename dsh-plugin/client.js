@@ -13,7 +13,7 @@
  *   §9 页面壳（ConsoleHeader/ConfigPage/ConsolePage：3 页签）
  *   §10 注册
  *
- * 设计定稿：docs/analysis/2026-12-04-console-v5-redesign.md（稿：docs/demo/console-v5-demo.html）
+ * 设计定稿：docs/analysis/2026-12-09-console-v6-polish.md / 2026-12-09-console-v7-brand.md（V5 旧稿已清理）
  *           v4 依据：docs/analysis/2026-10-28-design-v4.md
  * 约束：不 require 任何 @deepseek-ai/dsh-client-* 包；只读宿主 --dsw-* token，不自造 hex（B 站粉/蓝仅图标/头像）。
  * 兼容：新字段全部 ??/|| 兜住；老 initialTab id 走 TAB_ALIAS；SSE 不可用时降级轮询。
@@ -75,6 +75,15 @@ window.__ModuleLoader__.load({
       ['persona', '人设'], ['env', '模型与环境'],
     ]
     const CFG_ALIAS = { rules: 'rhythm', settings: 'rhythm' }
+    /** V7-D6：页签 / 配置导航图标（16px 线性，stroke 1.4，跟随 currentColor） */
+    const TAB_ICON = { today: 'cal', records: 'list', config: 'sliders' }
+    const CFG_ICON = { rhythm: 'clock', quota: 'gauge', content: 'shield', persona: 'wand', env: 'sliders' }
+    /** V7-D5：吉祥物（assets/src/mascot.svg）。走 data URI 而不是内联 <svg>：
+     *  同一页可能同时出现多只（空态 / 登录 / 人设页头），内联会让渐变 defs 的 id 撞车。 */
+    const MASCOT_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300" fill="none"><defs><linearGradient id="pinkFace" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF93B2"/><stop offset="0.55" stop-color="#FB7299"/><stop offset="1" stop-color="#E85C86"/></linearGradient><linearGradient id="pinkScreen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.14"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/></linearGradient><linearGradient id="blueFace" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6FD4F5"/><stop offset="0.5" stop-color="#23ADE5"/><stop offset="1" stop-color="#1687C4"/></linearGradient><linearGradient id="blueScreen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.16"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/></linearGradient><linearGradient id="fishBody" x1="0.1" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#7FDCF7"/><stop offset="0.45" stop-color="#23ADE5"/><stop offset="1" stop-color="#1B6FB0"/></linearGradient></defs><g transform="rotate(-7 268 126)"><path d="M219 57 L199 25" stroke="#6FD4F5" stroke-width="8" stroke-linecap="round"/><path d="M317 57 L337 25" stroke="#6FD4F5" stroke-width="8" stroke-linecap="round"/><circle cx="199" cy="25" r="7" fill="#FFD166"/><circle cx="337" cy="25" r="7" fill="#FB7299"/><rect x="178" y="52" width="182" height="140" rx="26" fill="url(#blueFace)"/><rect x="191" y="65" width="156" height="114" rx="18" fill="url(#blueScreen)"/><rect x="178" y="52" width="182" height="140" rx="26" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/><circle cx="268" cy="120" r="13" fill="#FFFFFF"/><circle cx="322" cy="120" r="13" fill="#FFFFFF"/><circle cx="345" cy="72" r="5" fill="#FF5C8A"/></g><g transform="rotate(4 135 164)"><path d="M83 92 L60 50" stroke="#FFA3BC" stroke-width="9" stroke-linecap="round"/><path d="M190 92 L213 50" stroke="#FFA3BC" stroke-width="9" stroke-linecap="round"/><circle cx="60" cy="50" r="8" fill="#23ADE5"/><circle cx="213" cy="50" r="8" fill="#FFD166"/><rect x="30" y="86" width="210" height="158" rx="30" fill="url(#pinkFace)"/><rect x="45" y="101" width="180" height="128" rx="21" fill="url(#pinkScreen)"/><rect x="30" y="86" width="210" height="158" rx="30" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="1.8"/><circle cx="103" cy="161" r="15" fill="#FFFFFF"/><circle cx="167" cy="161" r="15" fill="#FFFFFF"/><path d="M112 190 Q135 205 158 190" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/><ellipse cx="76" cy="182" rx="13" ry="8" fill="#FFFFFF" opacity="0.36"/><ellipse cx="194" cy="182" rx="13" ry="8" fill="#FFFFFF" opacity="0.36"/><circle cx="222" cy="104" r="6" fill="#FFFFFF" opacity="0.85"/></g><g transform="rotate(-12 322 234)"><path d="M358 234 L398 208 Q389 234 398 260 Z" fill="#1687C4"/><path d="M340 208 q9 -21 25 -13 q-5 15 -14 19 z" fill="#3FC5F0"/><ellipse cx="322" cy="234" rx="44" ry="30" fill="url(#fishBody)"/><ellipse cx="318" cy="247" rx="25" ry="12" fill="#FFFFFF" opacity="0.20"/><circle cx="300" cy="225" r="9" fill="#FFFFFF"/><circle cx="297" cy="225" r="4.4" fill="#123B57"/><circle cx="295" cy="222" r="1.7" fill="#FFFFFF"/><ellipse cx="310" cy="244" rx="7" ry="5" fill="#FFB3C7" opacity="0.8"/><path d="M285 239 q6 6 12 0" stroke="#123B57" stroke-width="2.6" stroke-linecap="round" fill="none"/></g><path d="M28 46 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4 z" fill="#FB7299" opacity="0.9"/><path d="M372 92 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3 z" fill="#23ADE5" opacity="0.9"/><path d="M352 40 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2 z" fill="#FFD166" opacity="0.8"/></svg>`
+    const MASCOT_URI = typeof encodeURIComponent === 'function'
+      ? 'data:image/svg+xml;utf8,' + encodeURIComponent(MASCOT_SVG)
+      : ''
     /* ═══════════════════════ §1 CSS ═══════════════════════
      * token 全部来自宿主（--dsw-*），切成局部变量使用。
      * 白名单（宿主规范）：字号 11/12/13/14/16/18/20/24；行高 14/18/20/22/24/26/28/32；
@@ -129,7 +138,15 @@ window.__ModuleLoader__.load({
       .bf-console, .bf-console *{box-sizing:border-box}
       .bf-console :focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
       .bf-console button{font:inherit;color:inherit}
-      @media (prefers-reduced-motion:reduce){.bf-console *{transition:none!important;animation:none!important}}
+      @media (prefers-reduced-motion:reduce){
+        .bf-console *{animation:none!important;
+          transition-property:opacity,color,background-color,border-color,box-shadow!important;
+          transition-duration:.12s!important}
+        /* 纯 opacity 的淡入是「内容出现」，不是位移；关掉会让人以为内容没加载 */
+        .bf-console details[open]>.bf-fold-body,.bf-console details.bf-group[open]>pre,
+        .bf-console details.bf-act[open]>.bf-act-body,.bf-console .bf-savebar{
+          animation:bf-fade-in .12s linear!important}
+      }
 
       /* ── 壳层：页面自己滚（宿主 main 槽不给 padding / 滚动） ── */
       .bf-root{height:100%;min-height:0;overflow-y:auto;overflow-x:hidden;background:var(--bg-base)}
@@ -206,8 +223,6 @@ window.__ModuleLoader__.load({
         border:0;border-radius:8px;background:transparent;text-decoration:none;cursor:pointer;
         color:var(--business);font-size:12px;line-height:18px}
       .bf-link:hover{text-decoration:underline}
-      .bf-btn.primary{background:var(--brand-primary);color:var(--primary-fg);border-color:transparent}
-      .bf-btn.primary:hover:not(:disabled){background:var(--brand-hover)}
       .bf-btn.ghost{border-color:transparent;color:var(--label-secondary)}
       .bf-btn.ghost:hover:not(:disabled){color:var(--label-primary);background:var(--interactive-hover)}
       .bf-btn.small{height:28px;padding:0 10px;border-radius:8px;font-size:12px;line-height:18px}
@@ -665,7 +680,7 @@ window.__ModuleLoader__.load({
 
 
       /* ═══════════ V5（2026-12-04）：吸顶栏 / 工作台 / 记录 / 配置 ═══════════
-       * 设计稿：docs/demo/console-v5-demo.html；方案：docs/analysis/2026-12-04-console-v5-redesign.md
+       * 设计稿：docs/demo/console-v6-demo.html / console-v7-demo.html；方案：docs/analysis/2026-12-09-console-v6-polish.md / 2026-12-09-console-v7-brand.md
        * 守宿主规范白名单：字号 11/12/13/14/16/18/24，行高 14/18/20/22/24/26/28/32，圆角 4/8/12/16/28/999，控件高 24/28/32/34/36。 */
       .bf-page.bf-page-v5{gap:0;padding-bottom:72px}
       .bf-page-v5>.bf-pagemain{padding-top:16px}
@@ -764,7 +779,7 @@ window.__ModuleLoader__.load({
         color:var(--label-tertiary)}
       .bf-said-m .ti{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px;color:var(--label-secondary)}
       .bf-said-m .t{color:var(--label-caption);font-variant-numeric:tabular-nums}
-      .bf-sidecard{border:.5px solid var(--border-l2);border-radius:16px;background:var(--bg-layer-2);padding:4px 16px}
+      .bf-sidecard{border:.5px solid var(--border-l2);border-radius:16px;background:var(--bg-layer-1);padding:12px}
       .bf-scsec{padding:12px 0;border-top:.5px solid var(--border-l2)}
       .bf-scsec:first-child{border-top:0}
       .bf-sch{display:flex;align-items:center;gap:8px;font-size:12px;line-height:18px;color:var(--label-tertiary)}
@@ -851,15 +866,7 @@ window.__ModuleLoader__.load({
       .bf-logfold summary{font-size:14px;font-weight:500}
 
       /* ── 配置 · 人设：先看是谁，再看细节 ── */
-      .bf-who{display:flex;align-items:center;gap:12px;padding:14px 0;flex-wrap:wrap}
-      .bf-whoava{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:16px;
-        background:var(--biz-0);color:var(--business);font-size:14px;line-height:20px;font-weight:500}
-      .bf-whom{flex:1 1 200px;min-width:0}
-      .bf-whon{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;line-height:20px;
-        font-weight:500;color:var(--label-primary)}
       .bf-whos{margin-top:2px;font-size:12px;line-height:18px;color:var(--label-tertiary)}
-      .bf-whoq{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;line-height:18px;
-        color:var(--label-secondary)}
       .bf-pftabs{display:flex;gap:22px;margin:0 -16px;padding:0 16px;border-top:.5px solid var(--border-l2)}
       .bf-pftabs button{padding:8px 1px;border:0;background:none;font:inherit;font-size:13px;line-height:20px;
         color:var(--label-tertiary);cursor:pointer}
@@ -873,6 +880,184 @@ window.__ModuleLoader__.load({
       .bf-met .f{font-size:11px;line-height:14px;color:var(--label-caption)}
       @media (max-width:680px){.bf-mets{grid-template-columns:repeat(2,minmax(0,1fr))}}
       details.bf-group>summary.bf-rowlike{font-size:13px;line-height:20px;color:var(--label-primary)}
+
+      /* ═══════════ V6 + V7（2026-12-09）═══════════
+       * V6 层次 / 反馈 / 节奏：docs/analysis/2026-12-09-console-v6-polish.md
+       * V7 布局 / 排版 / 设计元素：docs/analysis/2026-12-09-console-v7-brand.md
+       * 纪律：不改页签数 / data-block 锚点 / 路由归属。
+       * 主操作不用宿主的 --brand-primary / --primary-fg：宿主品牌色随主题换色，兜不住白字对比度，
+       * 所以插件自带一枚实色 --brand（#0e6ba8，实测约 5.7:1），并覆盖掉宿主那条 .bf-btn.primary。 */
+      .bf-console{
+        --brand:#0e6ba8; --brand-2:#1379b8;
+        --brand-0:color-mix(in srgb,var(--brand) 8%,transparent);
+        --brand-line:color-mix(in srgb,var(--brand) 34%,transparent);
+        --shadow-card:0 1px 2px rgba(0,0,0,.05),0 10px 28px -20px rgba(0,0,0,.22);
+        --hi:inset 0 1px 0 rgba(255,255,255,.07);
+      }
+
+      /* ── V6-P1 表面分层：画布一层、卡片一层；右栏与左栏同底色 ── */
+      .bf-card,.bf-round,.bf-sidecard,.bf-scard,details.bf-fold,details.bf-act{
+        border-width:1px;box-shadow:var(--shadow-card),var(--hi)}
+      .bf-hd{background:color-mix(in srgb,var(--bg-base) 88%,transparent);backdrop-filter:blur(12px);
+        border-bottom:0;box-shadow:0 1px 0 var(--brand-line)}
+      .bf-runbar{background:color-mix(in srgb,var(--bg-base) 88%,transparent);backdrop-filter:blur(12px);
+        border-bottom:1px solid var(--border-l2)}
+      /* D1 水面光带：静态背景，一次绘制，滚动不重绘 */
+      .bf-page.bf-page-v5{background-repeat:no-repeat;
+        background-image:
+          radial-gradient(120% 46% at 50% 0%,color-mix(in srgb,var(--bili-blue) 7%,transparent),transparent 62%),
+          radial-gradient(80% 38% at 0% 0%,color-mix(in srgb,var(--bili-pink) 5%,transparent),transparent 58%)}
+
+      /* ── V6-P1 字阶收敛：数字 24/18/16（600 + 等宽），正文 13，辅助 12，标签 11 ── */
+      .bf-tcell-v,.bf-scv,.bf-met .v,.bf-metric-value,.bf-pf-num{font-weight:600;font-variant-numeric:tabular-nums}
+      .bf-tag,.bf-chipbtn,.bf-grade,.bf-pill{letter-spacing:.01em}
+      /* T4 轮次时间提权 */
+      .bf-rtime{font-size:14px;line-height:20px;font-weight:600}
+
+      /* ── V6-P1 进度条：3px → 6px 圆角 + 宽度过渡 + 语义色统一 ── */
+      .bf-bar{height:6px;border-radius:999px}
+      .bf-bar i{background:var(--brand);transition:width .6s var(--ease)}
+
+      /* ── V6-P2 反馈：页签切换 / 弹窗 / 折叠 / 实时流 / toast / 主操作三态 ── */
+      @keyframes bf-page-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+      .bf-page-v5>section[role="tabpanel"]{animation:bf-page-in .22s var(--ease)}
+      @keyframes bf-mask-in{from{opacity:0}to{opacity:1}}
+      @keyframes bf-modal-in{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+      .bf-modal-mask{animation:bf-mask-in .16s var(--ease)}
+      .bf-modal{animation:bf-modal-in .22s var(--ease)}
+      @keyframes bf-fade-in{from{opacity:0}to{opacity:1}}
+      details[open]>.bf-fold-body,details.bf-group[open]>pre,details.bf-act[open]>.bf-act-body{animation:bf-fade-in .18s var(--ease)}
+      @keyframes bf-line-in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+      .bf-live-line{animation:bf-line-in .16s var(--ease)}
+      @keyframes bf-toast-in{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+      .bf-toast{position:fixed;left:50%;bottom:24px;z-index:60;display:flex;align-items:center;gap:10px;
+        max-width:min(560px,calc(100vw - 32px));padding:10px 12px 10px 14px;border-radius:12px;
+        border:1px solid var(--border-l2);background:var(--bg-layer-1);box-shadow:var(--shadow-card);
+        font-size:13px;line-height:20px;animation:bf-toast-in .22s var(--ease)}
+      .bf-toast>span{min-width:0;overflow-wrap:anywhere}
+      .bf-toast.ok{border-color:var(--brand-line)}
+      .bf-toast.error{border-color:color-mix(in srgb,var(--error) 34%,transparent)}
+      .bf-toast .bf-btn{flex:none}
+      .bf-savebar{animation:bf-fade-in .18s var(--ease)}
+
+      /* D2 主操作：实色、无渐变、无发光 */
+      .bf-btn.primary{background:var(--brand);border-color:transparent;color:#fff}
+      .bf-btn.primary:hover:not(:disabled){background:var(--brand-2)}
+      .bf-btn.primary:active:not(:disabled){background:var(--brand-2);transform:translateY(1px)}
+      .bf-btn.primary:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 26%,transparent)}
+      .bf-btn.primary:disabled{background:var(--bg-layer-3);color:var(--label-tertiary)}
+      @keyframes bf-spin{to{transform:rotate(360deg)}}
+      .bf-spin{animation:bf-spin .8s linear infinite}
+
+      /* ── V6-P0 小修 ── */
+      .bf-rmeta{min-width:0}
+      .bf-vmeta{margin-top:0}
+      .bf-chipbtn[data-zero="true"]{opacity:.45}
+      .bf-spark-b.zero{height:2px;min-height:2px;background:transparent;opacity:1;
+        border-top:1px dashed var(--border-l3);border-radius:0}
+      .bf-spark-l{font-size:11px}
+      .bf-skel-title{height:18px;width:160px;margin-bottom:24px}
+      .bf-skel-sec{height:18px;width:96px;margin-bottom:12px}
+      .bf-skel-card{height:112px}
+      .bf-skel-row{height:54px;margin-bottom:10px}
+      .bf-skel-side{height:320px}
+
+      /* ── V6-P3 长列表：离屏不排版 ── */
+      .bf-round{content-visibility:auto;contain-intrinsic-size:auto 88px}
+
+      /* ═══════════ V7 布局 / 设计元素 ═══════════ */
+
+      /* D6 页签 / 配置导航图标：DOM 里文字在前（守 >今日< 断言），用 order 把图标拉回左边 */
+      .bf-hd .bf-tabs button{display:inline-flex;align-items:center;gap:6px}
+      .bf-tab-ic{order:-1;display:inline-flex;flex:none;color:var(--label-tertiary)}
+      .bf-tabs button[aria-selected="true"] .bf-tab-ic{color:var(--brand)}
+      .bf-tabs button[aria-selected="true"]::after{background:var(--brand)}
+      .bf-cfgnav button{position:relative;justify-content:flex-start;gap:8px;padding:8px 10px 8px 12px}
+      .bf-cfgnav button .bf-nav-ic{display:inline-flex;flex:none;color:var(--label-tertiary)}
+      .bf-cfgnav button[aria-current="true"] .bf-nav-ic{color:var(--brand)}
+      .bf-cfgnav button[aria-current="true"]::before{content:"";position:absolute;left:0;top:8px;bottom:8px;
+        width:3px;border-radius:0 4px 4px 0;background:var(--brand)}
+
+      /* L1 今日指标分主次：评 / 接话 = 主卡（环形），看 / 赞 / 动态 = 次级条 */
+      .bf-nums{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;align-items:stretch}
+      .bf-heroes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+      .bf-hero{display:flex;align-items:center;gap:12px;min-width:0;padding:12px 14px;border-radius:16px;
+        border:1px solid var(--border-l2);background:var(--bg-layer-1);box-shadow:var(--shadow-card),var(--hi)}
+      .bf-hero-tx{min-width:0}
+      .bf-minors{display:flex;flex-direction:column;justify-content:center;gap:10px;min-width:0}
+      .bf-minor{min-width:0}
+      .bf-minor-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+      .bf-minor-v{font-size:16px;line-height:24px;font-weight:600;color:var(--label-primary);
+        font-variant-numeric:tabular-nums;white-space:nowrap}
+      .bf-minor-v small{font-size:12px;font-weight:400;color:var(--label-tertiary);margin-left:2px}
+      .bf-minor .bf-bar{margin-top:4px}
+      @media (max-width:820px){.bf-nums{grid-template-columns:1fr}}
+      @media (max-width:480px){.bf-heroes{grid-template-columns:1fr}}
+
+      /* D4 环形进度：conic-gradient + @property，首帧从 0 生长；不支持时退化为静态满环 */
+      @property --p{syntax:"<number>";inherits:false;initial-value:0}
+      .bf-ring{--p:0;flex:none;width:56px;height:56px;border-radius:50%;
+        background:conic-gradient(var(--brand) calc(var(--p) * 1%),var(--border-l2) 0);
+        -webkit-mask:radial-gradient(farthest-side,transparent 64%,#000 65%);
+        mask:radial-gradient(farthest-side,transparent 64%,#000 65%);
+        transition:--p .6s var(--ease)}
+      .bf-ring.off{background:var(--border-l2)}
+
+      /* L2 「下一轮」强调块 */
+      .bf-nextbox{margin:0 -12px;padding:12px;background:var(--brand-0);
+        border-top:0;border-bottom:1px solid var(--brand-line)}
+      .bf-nextbox .bf-sch{color:var(--label-secondary)}
+      .bf-nextbox .bf-bar{margin-top:8px}
+      .bf-nextbox .bf-bar i{background:var(--brand)}
+
+      /* L3 记录页时间轴 */
+      .bf-tl{position:relative;padding-left:20px}
+      .bf-tl::before{content:"";position:absolute;left:5px;top:8px;bottom:8px;width:1px;background:var(--border-l2)}
+      .bf-tl .bf-round{position:relative}
+      .bf-tl .bf-round::after{content:"";position:absolute;left:-19px;top:20px;width:9px;height:9px;
+        border-radius:50%;background:var(--bg-base);box-shadow:inset 0 0 0 1.5px var(--border-l3)}
+      .bf-tl .bf-round[data-open="true"]::after{background:var(--brand);box-shadow:none}
+
+      /* L4 轮次摘要改数字组 */
+      .bf-rnums{display:inline-flex;align-items:baseline;gap:10px;min-width:0;overflow:hidden}
+      .bf-rnum{display:inline-flex;align-items:baseline;gap:3px;white-space:nowrap}
+      .bf-rnum b{font-size:14px;line-height:20px;font-weight:600;color:var(--label-primary);
+        font-variant-numeric:tabular-nums}
+      .bf-rnum i{font-style:normal;font-size:11px;line-height:14px;color:var(--label-tertiary)}
+
+      /* D5 吉祥物 */
+      .bf-mascot{display:block;width:56px;height:42px;flex:none}
+      .bf-mascot.lg{width:96px;height:72px;margin:0 auto}
+      .bf-empty-mascot{display:flex;justify-content:center;margin-bottom:8px}
+      .bf-empty-ic{display:flex;justify-content:center;margin-bottom:8px;color:var(--label-dimmed)}
+
+      /* ── §9.1 配额不设上限 ── */
+      .bf-rowhint{padding:0 0 8px;font-size:12px;line-height:18px;color:var(--warn)}
+      .bf-rowhint:empty{display:none}
+
+      /* ── §9.2 人设页头卡 ── */
+      .bf-phead{display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap}
+      .bf-phead-tx{flex:1 1 260px;min-width:0}
+      .bf-phead-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:16px;line-height:24px;
+        font-weight:600;color:var(--label-primary)}
+      .bf-phead-line{margin-top:2px;font-size:13px;line-height:20px;color:var(--label-secondary)}
+      .bf-phead-lic{margin-top:2px;font-size:12px;line-height:18px;color:var(--label-tertiary)}
+      .bf-phead-act{display:flex;align-items:center;gap:8px;flex:none}
+      .bf-pbudget{display:flex;align-items:center;gap:10px;margin-top:10px}
+      .bf-pbudget .bf-bar{flex:1;margin-top:0}
+      .bf-pbudget-n{font-size:12px;line-height:18px;color:var(--label-secondary);font-variant-numeric:tabular-nums;
+        flex:none;white-space:nowrap}
+      .bf-citem{position:relative;padding:9px 0;border-top:.5px solid var(--border-l2)}
+      .bf-citem:first-child{border-top:0}
+      .bf-citem-ops{display:inline-flex;align-items:center;gap:4px;opacity:0;transition:opacity var(--dur) var(--ease)}
+      .bf-citem:hover .bf-citem-ops,.bf-citem:focus-within .bf-citem-ops{opacity:1}
+      /* 触屏没有 hover：常驻显示，否则语料的改 / 停用 / 删 在手机上永远点不到 */
+      @media (hover:none){.bf-citem-ops{opacity:1}}
+      .bf-verdict{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+      .bf-l0list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+      .bf-l0row{display:flex;align-items:center;gap:8px;font-size:12px;line-height:18px}
+      .bf-l0row .n{flex:0 0 auto;min-width:96px;color:var(--label-secondary)}
+      .bf-l0row .d{flex:1;min-width:0;color:var(--label-tertiary)}
     `
 
     const ensureStyle = () => {
@@ -1465,10 +1650,22 @@ window.__ModuleLoader__.load({
       ext: [['path', { d: 'M6.5 3.5H3.3v9.2h9.2V9.5M9 2.8h4.2V7M13 3 7.6 8.4' }]],
       qr: [['rect', { x: 2, y: 2, width: 4.5, height: 4.5, rx: .8 }], ['rect', { x: 9.5, y: 2, width: 4.5, height: 4.5, rx: .8 }],
         ['rect', { x: 2, y: 9.5, width: 4.5, height: 4.5, rx: .8 }], ['path', { d: 'M9.5 9.5h2v2h-2zM12 12h2v2h-2z' }]],
+      cal: [['rect', { x: 2.2, y: 3.2, width: 11.6, height: 10.6, rx: 2 }],
+        ['path', { d: 'M2.2 6.4h11.6M5.4 1.8v2.6M10.6 1.8v2.6' }]],
+      list: [['path', { d: 'M5.6 4h8.2M5.6 8h8.2M5.6 12h8.2M2.4 4h.01M2.4 8h.01M2.4 12h.01' }]],
+      sliders: [['path', { d: 'M2.4 4.8h3.2M8.4 4.8h5.2M2.4 11.2h5.2M10.4 11.2h3.2' }],
+        ['circle', { cx: 7, cy: 4.8, r: 1.6 }], ['circle', { cx: 9, cy: 11.2, r: 1.6 }]],
+      clock: [['circle', { cx: 8, cy: 8, r: 5.8 }], ['path', { d: 'M8 4.8V8l2.3 1.5' }]],
+      gauge: [['path', { d: 'M2.8 11.4a5.2 5.2 0 1 1 10.4 0' }], ['path', { d: 'M8 11.4 10.6 7.2' }]],
+      shield: [['path', { d: 'M8 1.9 3.2 3.8v3.9c0 3 2 5.2 4.8 6.4 2.8-1.2 4.8-3.4 4.8-6.4V3.8z' }]],
+      wand: [['path', { d: 'M2.6 13.4 9.8 6.2' }],
+        ['path', { d: 'M10.4 2.6l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z' }],
+        ['path', { d: 'M12.8 9l.3.8.8.3-.8.3-.3.8-.3-.8-.8-.3.8-.3z' }]],
+      spin: [['path', { d: 'M13.4 8a5.4 5.4 0 1 1-1.6-3.8' }]],
     }
-    const Icon = ({ name, size = 14 }) => h('svg', {
+    const Icon = ({ name, size = 14, strokeWidth = 1.4 }) => h('svg', {
       width: size, height: size, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
-      strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false',
+      strokeWidth, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false',
     }, ...(ICONS[name] || []).map(([tag, props], i) => h(tag, { key: i, ...props })))
 
     /** 一行折叠组（配置页用）：summary 上直接写「是什么 + 现在什么状态」 */
@@ -1490,18 +1687,20 @@ window.__ModuleLoader__.load({
         onClick: () => { if (!disabled) onChange(!checked) },
       })
 
-    /** 整数钳位；空串/非数字一律回退到原值（不清零、不吞成 NaN） */
+    /** 整数钳位；空串/非数字一律回退到原值（不清零、不吞成 NaN）。
+     *  max 省略 = 不设上限（2026-12-09 反馈：配额不该有硬顶，后端本来也不校验）。 */
     const clampNum = (v, min, max) => {
       if (String(v).trim() === '') return NaN
       const n = Number(v)
       if (!Number.isFinite(n)) return NaN
-      return Math.max(min, Math.min(max, Math.round(n)))
+      const r = Math.max(min, Math.round(n))
+      return max == null ? r : Math.min(max, r)
     }
 
     /** 步进控件：中间数字可直接键入（2026-12-04 反馈：只许点 −/+ 太难用）。
      *  编辑期间保留草稿字符串（「40」删成「4」不该被外边界的 clamp 抢走），
      *  失焦 / 回车才提交并钳位；非法输入直接还原，不写进配置。 */
-    function Num({ value, onChange, min = 0, max = 999, label }) {
+    function Num({ value, onChange, min = 0, max, label }) {
       const cur = Number(value) || 0
       const [draft, setDraft] = React.useState(null)
       const commit = () => {
@@ -1510,11 +1709,12 @@ window.__ModuleLoader__.load({
         setDraft(null)
         if (Number.isFinite(n) && n !== cur) onChange(n)
       }
+      const step = (d) => (max == null ? Math.max(min, cur + d) : Math.min(max, Math.max(min, cur + d)))
       return h('div', { className: 'bf-num' },
-        h('button', { onClick: () => onChange(Math.max(min, cur - 1)), 'aria-label': label ? label + ' 减少' : '减少' }, '−'),
+        h('button', { onClick: () => onChange(step(-1)), 'aria-label': label ? label + ' 减少' : '减少' }, '−'),
         h('input', {
           value: draft === null ? String(cur) : draft,
-          inputMode: 'numeric', maxLength: 4, 'aria-label': label || '数值',
+          inputMode: 'numeric', maxLength: 6, 'aria-label': label || '数值',
           onChange: (e) => setDraft(String(e.target.value).replace(/[^\d]/g, '')),
           onBlur: commit,
           onKeyDown: (e) => {
@@ -1523,7 +1723,7 @@ window.__ModuleLoader__.load({
             else if (e.key === 'Escape') { setDraft(null); e.currentTarget.blur?.() }
           },
         }),
-        h('button', { onClick: () => onChange(Math.min(max, cur + 1)), 'aria-label': label ? label + ' 增加' : '增加' }, '+'),
+        h('button', { onClick: () => onChange(step(1)), 'aria-label': label ? label + ' 增加' : '增加' }, '+'),
       )
     }
 
@@ -1738,8 +1938,20 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function EmptyState({ title, text, children }) {
+    /** V7-D5：吉祥物。纯装饰时不带 alt（读屏直接跳过） */
+    function Mascot({ lg, alt }) {
+      if (!MASCOT_URI) return null
+      return h('img', {
+        className: 'bf-mascot' + (lg ? ' lg' : ''), src: MASCOT_URI,
+        alt: alt || '', 'aria-hidden': alt ? undefined : 'true', draggable: false,
+      })
+    }
+
+    function EmptyState({ title, text, children, mascot, icon }) {
       return h('div', { className: 'bf-empty' },
+        mascot ? h('div', { className: 'bf-empty-mascot' }, h(Mascot, { lg: true })) : null,
+        /* viewBox 是 16、显示 40px，描边要按 16/40 缩到 .6，否则会变成粗描边 */
+        icon ? h('div', { className: 'bf-empty-ic' }, h(Icon, { name: icon, size: 40, strokeWidth: .6 })) : null,
         title ? h('div', { className: 'bf-empty-title' }, title) : null,
         text ? h('div', null, text) : null,
         children ? h('div', { className: 'bf-empty-actions' }, children) : null,
@@ -1813,7 +2025,9 @@ window.__ModuleLoader__.load({
                 src: st.qrImage || ('https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=' + encodeURIComponent(st.qrUrl)),
                 alt: '登录二维码',
               })
-            : h('div', { className: 'bf-modal-state' }, '点击「生成二维码」开始'),
+            : h('div', { className: 'bf-modal-state' },
+                h('div', { className: 'bf-empty-mascot' }, h(Mascot, { lg: true })),
+                '点击「生成二维码」开始'),
           h('div', { className: 'bf-modal-state' }, st.state),
           h('div', { className: 'bf-modal-actions' },
             h(Btn, { small: true, onClick: start }, st.qrUrl ? '重新生成' : '生成二维码'),
@@ -2069,11 +2283,10 @@ window.__ModuleLoader__.load({
       const open = !!st.rounds[rKey]
       const skipOpen = !!st.skip[rKey]
       const c = roundActionCounts({ items })
-      const meta = [
-        round.sourceLabel ? '来源 ' + round.sourceLabel : '', '看 ' + c.view,
-        c.like ? '赞 ' + c.like : '', c.comment ? '评 ' + c.comment : '', c.proactive ? '接话 ' + c.proactive : '',
-        c.dynamic ? '动态 ' + c.dynamic : '',
-      ].filter(Boolean).join(' · ')
+      /* V7-L4：计数改成「数字 14px/600 + 标签 11px」，0 的项不占位 */
+      const rnums = [['看', c.view], ['赞', c.like], ['评', c.comment], ['接话', c.proactive], ['动态', c.dynamic]]
+        .filter(([k, n]) => k === '看' || n > 0)
+      const meta = [dayLabel, round.sourceLabel ? '来源 ' + round.sourceLabel : ''].filter(Boolean).join(' · ')
       const toggle = () => onUi({ rounds: { ...st.rounds, [rKey]: !open } })
       const normal = items.filter((it) => !it.skipped)
       const skipped = items.filter((it) => it.skipped)
@@ -2087,7 +2300,9 @@ window.__ModuleLoader__.load({
         },
           h('span', { className: 'bf-chev', 'aria-hidden': 'true' }, '›'),
           h('span', { className: 'bf-rtime' }, (hhmm(round.startedAt) || '—') + ' 这一轮'),
-          h('span', { className: 'bf-rmeta' }, (dayLabel ? dayLabel + ' · ' : '') + meta),
+          h('span', { className: 'bf-rmeta' }, meta),
+          h('span', { className: 'bf-rnums' }, rnums.map(([k, n]) =>
+            h('span', { className: 'bf-rnum', key: k }, h('b', null, String(n)), h('i', null, k)))),
           h(Sp),
           h('button', { className: 'bf-link', onClick: (e) => { e.stopPropagation(); st.onReport(day.date) } }, '本轮报告')),
         open
@@ -2189,6 +2404,12 @@ window.__ModuleLoader__.load({
         60000,
       )
       const text = docHook.data?.text != null ? docHook.data.text : ((initial || {}).text || '')
+      /* V6-P3：列表首屏骨架（服务端给了 initial 就不闪） */
+      if (!listHook.data && !listHook.error && !initial) {
+        return h('div', { className: 'bf-split', 'aria-busy': 'true' },
+          h('div', { className: 'bf-skel bf-skel-side' }),
+          h('div', { className: 'bf-skel bf-skel-side' }))
+      }
       const item = (key, label, meta) => h('button', {
         key, className: 'bf-list-btn', 'aria-current': String(current === key), onClick: () => onDay && onDay(key),
       }, h('span', { className: 'bf-mono', style: { flex: '0 0 auto' } }, '·'),
@@ -2215,13 +2436,13 @@ window.__ModuleLoader__.load({
           h(Sp),
           h(Btn, { small: true, variant: 'ghost', onClick: () => docHook.refresh() }, T.refresh),
         ),
-        text ? h(Markdown, { text }) : h(EmptyState, { text: '这份报告没有正文（或还没取到）。' }),
+        text ? h(Markdown, { text }) : h(EmptyState, { icon: 'list', title: '这份报告是空的', text: '这份报告没有正文（或还没取到）。' }),
       )
       return h('div', { className: 'bf-split' }, left, right)
     }
 
     /** 记录页：动态 | 报告。筛选 / 搜索 / 展开状态由 ConsolePage 持有（切页签回来不丢）。 */
-    function RecordsPage({ data, view: viewProp, onView, initial, target, ui, onUi, invisible, fetchError, reportDay, onReportDay }) {
+    function RecordsPage({ data, view: viewProp, onView, initial, target, ui, onUi, invisible, fetchError, reportDay, onReportDay, loading, onRun, runBusy, runBlocked }) {
       const view = viewProp || 'feed'
       const days = data?.days || []
       const invisibleRpids = React.useMemo(() => (Array.isArray(invisible) ? invisible : []).map((x) => Number(x && x.rpid)).filter(Number.isFinite), [invisible])
@@ -2283,40 +2504,66 @@ window.__ModuleLoader__.load({
         return h('div', null, tools, h(ReportsView, { initial: initial && initial.reports, day: reportDay, onDay: onReportDay }))
       }
 
+      /* V6-P3：还没拿到活动数据时先给骨架，别一上来就摆「还没有活动记录」 */
+      if (loading) {
+        return h('div', null, tools, h('div', { 'aria-busy': 'true' },
+          h('div', { className: 'bf-skel bf-skel-sec' }),
+          [0, 1, 2, 3].map((i) => h('div', { key: i, className: 'bf-skel bf-skel-row' }))))
+      }
+
       let body = null
       if (!days.length) {
         body = fetchError
           ? h('div', { className: 'bf-banner error', role: 'alert' }, h('span', null, '活动数据读取失败：' + fetchError))
-          : h(Card, null, h(EmptyState, { title: '还没有活动记录',
-              text: '跑一轮值班后，它看过的每条视频、说过的每句话都会出现在这里。' }))
+          : h(Card, null, h(EmptyState, { mascot: true, title: '还没有活动记录',
+              text: '跑一轮值班后，它看过的每条视频、说过的每句话都会出现在这里。',
+              children: onRun ? h(Btn, {
+                variant: 'primary', onClick: onRun,
+                disabled: !!runBlocked.length || !!runBusy,
+                title: runBlocked.length ? '暂不可用：' + runBlocked.join('、') : '按当前配置跑一轮值班',
+                'aria-disabled': !!runBlocked.length, 'aria-busy': runBusy ? 'true' : undefined,
+              }, h('span', { className: runBusy ? 'bf-spin' : '', style: { display: 'inline-flex' } },
+                h(Icon, { name: runBusy ? 'spin' : 'play' })), runBusy ? '启动中…' : T.run) : null,
+            }))
       } else if (!shown.length) {
         body = h(Card, null, h(EmptyState, {
-          text: q ? '没有匹配的记录；换个关键词，或清空搜索。' : '这个筛选下还没有记录；换个类型看看。',
+          icon: 'search',
+          title: q ? '没有匹配的记录' : '这个筛选下还没有记录',
+          text: q ? '换个关键词，或清空搜索。' : '换个类型看看。',
+          children: h(Btn, { small: true, variant: 'ghost', onClick: () => patch({ filter: 'all', q: '' }) }, '清空筛选'),
         }))
       } else {
         body = []
         let lastDay = null
         days.forEach((day, di) => {
-          let dayNode = null
           const label = relDayLabel(day.date)
-          if (label !== lastDay) { dayNode = h('div', { className: 'bf-daysep', key: 'd' + di }, label, h('span', { className: 'bf-note' }, day.date)); lastDay = label }
           const groups = []
           ;(day.rounds || []).forEach((round, ri) => {
             const rKey = 'r' + di + '_' + ri
             const items = shown.filter((x) => x.rKey === rKey).map((x) => x.item)
             if (items.length) groups.push(h(RoundGroup, { key: rKey, round, day, dayLabel: label, rKey, items, invisibleRpids, st, onUi: patch }))
           })
-          if (groups.length) { if (dayNode) body.push(dayNode); body.push(...groups) }
+          if (!groups.length) return
+          if (label !== lastDay) {
+            body.push(h('div', { className: 'bf-daysep', key: 'd' + di }, label, h('span', { className: 'bf-note' }, day.date)))
+            lastDay = label
+          }
+          /* V7-L3：每天一条独立时间轴，日期分隔行不被竖线穿过 */
+          body.push(h('div', { className: 'bf-tl', key: 'tl' + di }, groups))
         })
       }
 
       return h('div', null, tools,
         h('div', { className: 'bf-chips', role: 'group', 'aria-label': '按类型筛选' },
           ACT_FILTERS.map(([k, label]) => h('button', {
-            key: k, className: 'bf-chipbtn', 'aria-pressed': String(st.filter === k), onClick: () => patch({ filter: k }),
+            key: k, className: 'bf-chipbtn', 'aria-pressed': String(st.filter === k),
+            /* V6-P0：0 计数只降透明度不隐藏——筛选器少一个 chip 会让人以为功能没了 */
+            'data-zero': counts[k] === 0 ? 'true' : undefined,
+            onClick: () => patch({ filter: k }),
           }, label + ' ' + counts[k]))),
         h('div', { className: 'bf-note', style: { marginTop: 8 } },
           '视频 ' + all.length + ' 个' + (q || st.filter !== 'all' ? ' · 筛选后 ' + shown.length + ' 个' : '')),
+        /* V7-L3：时间轴只在有轮次时画（空态/错误态不套 .bf-tl，避免一条孤零零的竖线） */
         body)
     }
 
@@ -2425,7 +2672,11 @@ window.__ModuleLoader__.load({
       if (section === 'persona') {
         return h(PersonaSection, { persona, initial: initialPersonaPage, initialTab: initialPersonaTab, ov })
       }
-      if (!draft) return h('div', { className: 'bf-note' }, '加载中…')
+      if (!draft) {
+        return h('div', { 'aria-busy': 'true' },
+          h('div', { className: 'bf-skel bf-skel-sec' }),
+          [0, 1, 2, 3, 4].map((i) => h('div', { key: i, className: 'bf-skel bf-skel-row' })))
+      }
 
       const setPatch = (patch) => setDraft((prev) => ({ ...(prev || {}), ...patch }))
       const set = (k, v) => setPatch({ [k]: v })
@@ -2555,16 +2806,23 @@ window.__ModuleLoader__.load({
         weekdayRow,
       )
 
-      const quotaGroup = h(Group, { title: '配额', note: '0 = 关闭该项' },
-        [['perDay', '每天挑中', '全天总量上限'],
+      /* 配额不设上限（2026-12-09 反馈）：前端不再钳位，后端本来也只校验「是有限数字」。
+       *  只在数值 ≥ 50 时给一句风控提醒，不拦截。 */
+      const quotaGroup = h(Group, { title: '配额', note: '0 = 关闭该项 · 不设上限' },
+        [['perDay', '每天挑中', '全天总量'],
          ['commentsPerDay', '每天评论', '公开文字，最重'],
-         ['commentsPerRound', '每轮评论', '单轮上限'],
+         ['commentsPerRound', '每轮评论', '单轮数量'],
          ['likesPerDay', '每天点赞', '成本最低的存在感'],
          ['dynamicsPerDay', '每天动态', '分享 + 短评'],
          ['repliesPerRound', '每轮跟进回复', '收到回复后的回话'],
          ['replyOthersPerRound', '每轮主动接话', '楼中楼回复别人的评论；0 = 关']]
-          .map(([k, label, help]) => h(Row, { key: k, label, help: help || undefined },
-            h(Num, { value: Number(draft[k] ?? 0), label, onChange: (v) => set(k, v) }))),
+          .map(([k, label, help]) => h(React.Fragment, { key: k },
+            h(Row, { label, help: help || undefined },
+              h(Num, { value: Number(draft[k] ?? 0), label, onChange: (v) => set(k, v) })),
+            Number(draft[k] ?? 0) >= 50
+              ? h('div', { className: 'bf-rowhint' },
+                  '不设上限；数值越大越容易碰到 B 站风控，建议先小量试跑。')
+              : null)),
       )
 
       const contentGroup = h(Group, { title: '内容源' },
@@ -2577,7 +2835,7 @@ window.__ModuleLoader__.load({
         h(Row, { label: '自动拉关注', help: '用 bili_followings 按「最常访问」拉常看的 UP 主' },
           h(Switch, { checked: draft.followAuto !== false, label: '自动拉关注', onChange: (v) => set('followAuto', v) })),
         h(Row, { label: '每轮抽查', help: '取「最常访问」前几个 UP 主的最新投稿；0 = 不抽查' },
-          h(Num, { value: Number(draft.followPerRound ?? 8), label: '每轮抽查', onChange: (v) => set('followPerRound', v) })),
+          h(Num, { value: Number(draft.followPerRound ?? 8), max: 999, label: '每轮抽查', onChange: (v) => set('followPerRound', v) })),
         h(Row, { label: '关键词', help: '其次搜索', wide: true },
           h(ChipsInput, { values: draft.keywords || [], onChange: (v) => set('keywords', v), placeholder: '+ 加关键词' })),
         h(Row, { label: '不看清单', help: 'BV号 / UP主（名或UID）/ 标题关键词；命中整条跳过', wide: true },
@@ -2609,7 +2867,7 @@ window.__ModuleLoader__.load({
         h(Row, { label: '候选管道', help: '值班轮可用 bili_persona_note 沉淀新梗/新见闻，宿主质检后进候选区' },
           h(Switch, { checked: draft.growthEnable !== false, label: '候选管道', onChange: (v) => set('growthEnable', v) })),
         h(Row, { label: '每日自动转正', help: '0 = 只收候选，全部人工启用；转正的是最老的满分候选' },
-          h(Num, { value: Number(draft.growthAutoPromote ?? 3), label: '每日自动转正', onChange: (v) => set('growthAutoPromote', v) })),
+          h(Num, { value: Number(draft.growthAutoPromote ?? 3), max: 999, label: '每日自动转正', onChange: (v) => set('growthAutoPromote', v) })),
         h(Row, { key: 'gate', label: '发言门控', help: '默认观察中：只记录、不拦（观察中 ≠ 已经拦截）；建议先跑三天看误杀率，再切强制' },
           h(Select, {
             label: '发言门控',
@@ -3141,22 +3399,23 @@ window.__ModuleLoader__.load({
                 placeholder: '来源（可选）', 'aria-label': '来源',
                 onChange: (e) => setBankDraft({ ...bankDraft, source: e.target.value }),
               }),
-              h(Num, { value: Number(bankDraft.heat ?? 0), label: 'heat', onChange: (v) => setBankDraft({ ...bankDraft, heat: v }) }),
+              h(Num, { value: Number(bankDraft.heat ?? 0), max: 999, label: 'heat', onChange: (v) => setBankDraft({ ...bankDraft, heat: v }) }),
               h(Btn, { small: true, disabled: !!busy || !String(bankDraft.text || '').trim(), onClick: bankSave }, '保存'),
               h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => { setBankEditId(''); setBankDraft(null) } }, '取消'),
             ),
           ) : null,
           bankEntries.length
             ? bankEntries.map((e, i) => h('div', {
-                key: e.id || i, style: { padding: '9px 0', borderTop: '.5px solid var(--border-l2)' },
+                key: e.id || i, className: 'bf-citem',
               },
                 e.disabled === true ? h('div', { style: { opacity: .55 } },
                   h('div', { style: { fontSize: 13, lineHeight: '20px', textDecoration: 'line-through' } }, e.text),
                   h('div', { className: 'bf-tools', style: { marginTop: 2 } },
                     h('span', { className: 'bf-note' }, (e.source || '') + ' · 已删除（回收站）'),
                     h(Sp),
-                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankRestore(e) }, '恢复'),
-                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankPurge(e) }, '彻底删除'),
+                    h('span', { className: 'bf-citem-ops' },
+                      h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankRestore(e) }, '恢复'),
+                      h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankPurge(e) }, '彻底删除')),
                   ),
                 ) : bankEditId === e.id && bankDraft ? h('div', null,
                   h('textarea', {
@@ -3169,7 +3428,7 @@ window.__ModuleLoader__.load({
                       placeholder: '来源', 'aria-label': '来源',
                       onChange: (ev) => setBankDraft({ ...bankDraft, source: ev.target.value }),
                     }),
-                    h(Num, { value: Number(bankDraft.heat ?? 0), label: 'heat', onChange: (v) => setBankDraft({ ...bankDraft, heat: v }) }),
+                    h(Num, { value: Number(bankDraft.heat ?? 0), max: 999, label: 'heat', onChange: (v) => setBankDraft({ ...bankDraft, heat: v }) }),
                     h(Btn, { small: true, disabled: !!busy, onClick: bankSave }, '保存'),
                     h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => { setBankEditId(''); setBankDraft(null) } }, '取消'),
                   ),
@@ -3180,10 +3439,12 @@ window.__ModuleLoader__.load({
                       (e.source || '来源未标注') + (e.status && e.status !== 'active' ? ' · 候选（' + e.status + '）' : '')
                       + (Number(e.heat) ? ' · 热度 ' + (e.heat || 0) : '')),
                     h(Sp),
-                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankToggle(e) },
-                      e.status === 'active' ? '停用' : '启用'),
-                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankStartEdit(e) }, '改'),
-                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankRemove(e) }, '删'),
+                    /* §9.2：改 / 停用 / 删 平时不占版面，悬停或键盘聚焦才浮出 */
+                    h('span', { className: 'bf-citem-ops' },
+                      h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankToggle(e) },
+                        e.status === 'active' ? '停用' : '启用'),
+                      h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankStartEdit(e) }, '改'),
+                      h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankRemove(e) }, '删')),
                   ),
                 ),
               ))
@@ -3230,17 +3491,21 @@ window.__ModuleLoader__.load({
               ),
             ) : null,
             loreEntries.length
-              ? loreEntries.map((e) => h('div', {
+              ? loreEntries.map((e) => {
+                /* §9.2：列表行直接带触发词，不用点开才知道这条见闻什么时候会被读到 */
+                const keys = Array.isArray(e.keys) ? e.keys.filter(Boolean) : []
+                const label = e.id + (keys.length ? ' · ' + keys.join(' / ') : '')
+                return h('div', {
                   key: e.id, style: { display: 'flex', alignItems: 'center', gap: 6, padding: '4px 0', opacity: e.disabled ? .55 : 1 },
                 },
                   e.disabled === true ? h('div', {
                     className: 'bf-list-btn', style: { flex: 1, minWidth: 0, cursor: 'default' },
-                  }, h('span', { className: 'l', style: { textDecoration: 'line-through' } }, e.id),
+                  }, h('span', { className: 'l', style: { textDecoration: 'line-through' }, title: label }, label),
                      h('span', { className: 'm' }, '已删除')) : h('button', {
                     className: 'bf-list-btn', style: { flex: 1, minWidth: 0 },
-                    'aria-current': String((curLore || {}).id === e.id),
+                    'aria-current': String((curLore || {}).id === e.id), title: label,
                     onClick: () => { setLoreId(e.id); setLoreDraft(null) },
-                  }, h('span', { className: 'l' }, e.id),
+                  }, h('span', { className: 'l' }, label),
                      h('span', { className: 'm' }, e.usedToday ? '今天用过' : '可用')),
                   e.disabled === true
                     ? h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => loreRestore(e.id) }, '恢复')
@@ -3248,7 +3513,8 @@ window.__ModuleLoader__.load({
                   e.disabled === true
                     ? h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => lorePurge(e.id) }, '彻底删除')
                     : null,
-                ))
+                )
+              })
               : h('div', { className: 'bf-note' }, '卡里还没有 loreIndex。'),
           ),
           h('div', null,
@@ -3293,7 +3559,7 @@ window.__ModuleLoader__.load({
       const budgetCard = h(Card, null,
         h('div', { className: 'bf-card-head' },
           h('span', { className: 'bf-card-title' }, '五块预算'),
-          h('span', { className: 'bf-card-note' }, stats ? '合计 ' + stats.total + ' / ' + stats.totalMax : '等待编译数据'),
+          h('span', { className: 'bf-card-note' }, stats ? '合计 ' + n0(stats.total) + ' / ' + stats.totalMax : '等待编译数据'),
         ),
         per.length
           ? per.map((x) => h('div', { className: 'bf-pf-budget', key: x.name },
@@ -3414,6 +3680,11 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'bf-note' },
                 ck ? '暂无数据' + (ckReasons[0] ? '：' + ckReasons[0] : '') : '正在连接…')
             : h('div', null,
+                /* §9.2：结论先说。原来的顺序是「四个指标 → 原因」，要读到最底下才知道该不该慌 */
+                h('div', { className: 'bf-verdict' },
+                  h(Tag, { kind: ckView.kind }, ckView.text),
+                  h('span', { className: 'bf-note' },
+                    ckReasons.length ? ckReasons.join('；') : '各项指标都在基线附近。')),
                 h('div', { className: 'bf-grid-4' },
                   h(Metric, { label: '中位字数', value: String(ckMetric('medianChars')) + ' 字', foot: '基线 19 字' }),
                   h(Metric, { label: '句号 / 条', value: ckMetric('periodPerComment').toFixed(3), foot: '基线 0.170' }),
@@ -3425,10 +3696,6 @@ window.__ModuleLoader__.load({
                   h(Sp),
                   h('span', { className: 'bf-note' }, '样本 ' + ckN + ' 条'),
                 ),
-                ckReasons.length
-                  ? h('div', { style: { marginTop: 8 } },
-                      ckReasons.map((r, i) => h('div', { className: 'bf-note', key: i }, '· ' + r)))
-                  : h('div', { className: 'bf-note', style: { marginTop: 8 } }, '各项指标都在基线附近。'),
                 ckSamples.length
                   ? h('div', { style: { marginTop: 8 } }, ckSamples.slice(0, 5).map((s0, i) => h('div', {
                       key: (s0.bvid || '') + i,
@@ -3502,15 +3769,13 @@ window.__ModuleLoader__.load({
               'L0 ' + l0pass + '/' + (l0checks.length || 6)),
           ),
           l0checks.length
-            ? h('table', { className: 'bf-grid' },
-                h('thead', null, h('tr', null, ['判据', '结果', '明细'].map((t) => h('th', { key: t }, t)))),
-                h('tbody', null, l0checks.map((c) => h('tr', { key: c.id },
-                  h('td', null, c.name),
-                  h('td', null, h(Tag, { kind: c.level === 'pass' ? 'rep' : c.level === 'warn' ? 'warn' : 'err' },
-                    c.level === 'pass' ? '通过' : c.level === 'warn' ? '警示' : '未过')),
-                  h('td', null, c.detail || ''),
-                ))),
-              )
+            /* §9.2：六条判据原来是一张三列表格，六行里五行的「明细」是空的；改成两列紧凑清单 */
+            ? h('div', { className: 'bf-l0list' }, l0checks.map((c) => h('div', { className: 'bf-l0row', key: c.id },
+                h(Tag, { kind: c.level === 'pass' ? 'rep' : c.level === 'warn' ? 'warn' : 'err' },
+                  c.level === 'pass' ? '通过' : c.level === 'warn' ? '警示' : '未过'),
+                h('span', { className: 'n' }, c.name),
+                h('span', { className: 'd' }, c.detail || ''),
+              )))
             : h('div', { className: 'bf-note' }, '暂无 L0 结果'),
         ),
 
@@ -3637,24 +3902,43 @@ window.__ModuleLoader__.load({
       const identity = (cur ? (cur.name || cur.id) : (card ? card.name : '未加载'))
         + (cur?.version ? ' @' + cur.version : '') + ' · ' + modeInfo.text
         + (l0checks.length ? ' · L0 ' + l0pass + '/' + l0checks.length : '')
-        + (stats ? ' · ' + stats.total + '/' + stats.totalMax + ' 字符' : '')
+        + (stats ? ' · ' + n0(stats.total) + '/' + stats.totalMax + ' 字符' : '')
       const pfLoaded = !!(persona && persona.data) || !!(initial && initial.persona)
-      const head = h('div', { className: 'bf-who', 'data-block': 'persona-who', title: identity },
-        h('span', { className: 'bf-whoava', 'aria-hidden': 'true' }, (whoName || card?.id || '未').slice(0, 1)),
-        h('div', { className: 'bf-whom' },
-          h('div', { className: 'bf-whon' },
+      const budgetPct = stats && stats.totalMax
+        ? Math.min(100, Math.round((n0(stats.total) / stats.totalMax) * 100)) : null
+      /* §9.2 页头卡：吉祥物 + 卡名@版本 + 生效标签 + 许可 + 一句自述 + 四个事实 + 字符预算条。
+       * 原来的 .bf-who 把这些塞成三行小字，L0 / 语料 / 字符 / 上轮注入四个数全挤在一句话里。 */
+      const head = h('div', { className: 'bf-phead', 'data-block': 'persona-who', title: identity },
+        h(Mascot, { alt: '' }),
+        h('div', { className: 'bf-phead-tx' },
+          h('div', { className: 'bf-phead-name' },
             whoNow || (pfLoaded ? '未加载' : '正在连接…'),
-            whoNow ? h(Pill, { tone: legacy ? 'warn' : mode === 'card' ? 'ok' : 'err' }, modeInfo.text) : null,
-            card && card.identity && card.identity.oneLiner ? h('span', { className: 'bf-note' }, card.identity.oneLiner) : null),
+            whoNow ? h(Pill, { tone: legacy ? 'warn' : mode === 'card' ? 'ok' : 'err' }, modeInfo.text) : null),
+          card && card.identity && card.identity.oneLiner
+            ? h('div', { className: 'bf-phead-line' }, card.identity.oneLiner) : null,
+          card && card.license ? h('div', { className: 'bf-phead-lic' }, '许可 ' + card.license) : null,
           h('div', { className: 'bf-whos' },
-            'L0 ' + l0pass + '/' + (l0checks.length || 6) + ' · 语料 ' + ((d.bank || {}).total ?? 0) + ' 条'
-            + (stats ? ' · ' + stats.total + '/' + stats.totalMax + ' 字符' : '')),
-          h('div', { className: 'bf-whoq' }, '上轮注入 ',
+            'L0 ' + l0pass + '/' + (l0checks.length || 6)
+            + ' · 语料 ' + ((d.bank || {}).total ?? 0) + ' 条'
+            + ' · 上轮注入 ',
             injectTag ? h(React.Fragment, null, h(Tag, { kind: 'like' }, injectTag),
-              inject && Number(inject.totalMax) ? h('span', null, (Number(inject.total) || 0) + ' / ' + Number(inject.totalMax) + ' 字符') : null)
-              : h('span', null, ovd ? '暂无数据' : '正在连接…'))),
-        msg ? h('span', { className: 'bf-note', role: 'status' }, msg) : null,
-        h(Btn, { small: true, variant: 'ghost', onClick: refreshAll, 'aria-label': '刷新人设数据' }, h(Icon, { name: 'refresh' }), '刷新'),
+              inject && Number(inject.totalMax)
+                ? h('span', null, (Number(inject.total) || 0) + ' / ' + Number(inject.totalMax) + ' 字符') : null)
+              : h('span', null, ovd ? '暂无数据' : '正在连接…')),
+          budgetPct == null ? null : h('div', { className: 'bf-pbudget' },
+            h('div', {
+              className: 'bf-bar', role: 'img',
+              'aria-label': '注入预算 ' + n0(stats.total) + ' / ' + stats.totalMax + ' 字符',
+            }, h('i', {
+              className: budgetPct >= 100 ? 'over' : budgetPct >= 85 ? 'warn' : '',
+              style: { width: budgetPct + '%' },
+            })),
+            h('span', { className: 'bf-pbudget-n' }, n0(stats.total) + ' / ' + stats.totalMax + ' 字符')),
+          msg ? h('div', { className: 'bf-note', role: 'status' }, msg) : null),
+        h('div', { className: 'bf-phead-act' },
+          tab === 'card' ? null
+            : h(Btn, { small: true, variant: 'ghost', onClick: () => setTab('card') }, '换卡'),
+          h(Btn, { small: true, variant: 'ghost', onClick: refreshAll, 'aria-label': '刷新人设数据' }, h(Icon, { name: 'refresh' }), '刷新')),
       )
 
       const body = tab === 'card' ? cardTab : tab === 'materials' ? materialsTab : qualityTab
@@ -3666,13 +3950,55 @@ window.__ModuleLoader__.load({
         mode === 'missing' ? h('div', { className: 'bf-banner error' },
           h('span', null, '人设卡读不到：' + (health.detail || '未知原因') + '，可切一个内置预设恢复。')) : null,
         err ? h('div', { className: 'bf-banner error' }, h('span', null, '读取失败：' + err)) : null,
-        h(Card, null, head, tabsBar, body))
+        /* 页头 + 子页签合成一张卡，正文另起 —— 页头是「它是谁」，不该和「改它」挤在同一块里 */
+        h(Card, null, head, tabsBar),
+        body)
     }
 
     /* ═══════════════════════ §6 今日（原「概览」，v5 一屏工作台） ═══════════════════════
      * v4 是 8 张卡竖排（约 1480px）；v5 = 提示区 → 今天数字 → 最近说的 │ 下一轮 / 近 7 天 / 上一轮 / 人设，
      * 空闲态一屏放得下；运行中多一条吸顶运行条 + 首屏实时流。
      * 五条原则：异常才出声 · 一个事实只说一遍 · 先结论后细节 · 主操作只在吸顶栏 · 渐进披露。 */
+
+    /** 数字补间（V6-P2）：首帧直接给目标值（SSR / 冒烟不会看到 0），之后的变化用 rAF 缓动过去。
+     *  只在浏览器里跑；没有 rAF 的环境直接跳到目标值，不报错。 */
+    const useTween = (target, ms = 600) => {
+      const t = Number(target) || 0
+      const [v, setV] = React.useState(t)
+      const cur = React.useRef(t)
+      React.useEffect(() => {
+        const from = cur.current
+        if (from === t) return undefined
+        if (typeof requestAnimationFrame !== 'function') { cur.current = t; setV(t); return undefined }
+        const t0 = Date.now()
+        let raf = 0
+        const tick = () => {
+          const k = Math.min(1, (Date.now() - t0) / ms)
+          const next = Math.round(from + (t - from) * (1 - Math.pow(1 - k, 3)))
+          cur.current = next
+          setV(next)
+          if (k < 1) raf = requestAnimationFrame(tick)
+        }
+        raf = requestAnimationFrame(tick)
+        return () => cancelAnimationFrame(raf)
+      }, [t, ms])
+      return v
+    }
+    const TweenNum = ({ value }) => String(useTween(value))
+
+    /** 环形进度（V7-D4）：conic-gradient + @property --p；首帧从 0 生长，不支持 @property 时退化为静态满环。 */
+    const Ring = ({ p, off, label }) => {
+      const [v, setV] = React.useState(0)
+      React.useEffect(() => {
+        if (typeof requestAnimationFrame !== 'function') { setV(p); return undefined }
+        const raf = requestAnimationFrame(() => setV(p))
+        return () => cancelAnimationFrame(raf)
+      }, [p])
+      return h('div', {
+        className: 'bf-ring' + (off ? ' off' : ''), style: { '--p': v },
+        role: 'img', 'aria-label': label,
+      })
+    }
 
     const Metric = ({ label, value, unit, foot, bar, tone }) =>
       h('div', { className: 'bf-metric' },
@@ -3691,7 +4017,8 @@ window.__ModuleLoader__.load({
       try { return new Date(iso).toTimeString().slice(0, 8) } catch { return '' }
     }
 
-    function LiveLine({ e }) {
+    /* V6-P3：实时流一行一个组件，事件对象本身不变就整行跳过重渲染 */
+    const LiveLine = React.memo(function LiveLine({ e }) {
       const kind = e?.kind || 'text'
       const text = String(e?.text || '')
       const kindLabel = e?.tool && !text.startsWith('→') ? e.tool : (LIVE_KIND_CN[kind] || '')
@@ -3700,16 +4027,20 @@ window.__ModuleLoader__.load({
         h('span', { className: 'bf-live-kind' }, kindLabel),
         h('span', { className: 'bf-live-text' }, text),
       )
-    }
+    })
 
 
 
-    /** 秒表：<1h 用 mm:ss，≥1h 用 h:mm:ss（原来的纯 mm:ss 跑过一小时会显示 534:21 这种没人看得懂的串） */
+    /** 秒表：<1h 用 mm:ss，<1d 用 h:mm:ss，≥1d 用「N 天 h:mm:ss」
+     *  （原来的纯 mm:ss 跑过一小时会显示 534:21 这种没人看得懂的串） */
     const fmtMMSS = (ms) => {
       const s = Math.max(0, Math.round((Number(ms) || 0) / 1000))
+      const ss = String(s % 60).padStart(2, '0')
       const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0')
-      if (s < 3600) return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0')
-      return Math.floor(s / 3600) + ':' + mm + ':' + String(s % 60).padStart(2, '0')
+      const hh = Math.floor((s % 86400) / 3600)
+      if (s < 3600) return String(Math.floor(s / 60)).padStart(2, '0') + ':' + ss
+      if (s < 86400) return hh + ':' + mm + ':' + ss
+      return Math.floor(s / 86400) + ' 天 ' + hh + ':' + mm + ':' + ss
     }
     const n0 = (v) => Number(v) || 0
 
@@ -3853,7 +4184,9 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         const el = bodyRef.current
         if (!el || !autoScroll) return
-        el.scrollTop = el.scrollHeight
+        /* V6-P3：平滑滚到底；不支持 scrollTo 的环境退回直接赋值 */
+        if (typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+        else el.scrollTop = el.scrollHeight
       }, [shown.length, autoScroll])
 
       const onScroll = () => {
@@ -3922,14 +4255,14 @@ window.__ModuleLoader__.load({
         return h('div', { className: 'bf-pagemain' },
           h('span', { className: 'bf-sr', role: 'status' }, '正在连接…'),
           err ? h('div', { className: 'bf-banner error', role: 'alert' }, h('span', null, '连接不上：' + err)) : null,
-          h('div', { className: 'bf-skel', style: { height: 18, width: 160, marginBottom: 24 } }),
+          h('div', { className: 'bf-skel bf-skel-title' }),
           h('div', { className: 'bf-wb' },
             h('div', { className: 'bf-secs' },
-              h('div', { className: 'bf-skel', style: { height: 112 } }),
+              h('div', { className: 'bf-skel bf-skel-card' }),
               h('div', null,
-                h('div', { className: 'bf-skel', style: { height: 18, width: 96, marginBottom: 12 } }),
-                [0, 1, 2].map((i) => h('div', { key: i, className: 'bf-skel', style: { height: 54, marginBottom: 10 } })))),
-            h('div', { className: 'bf-skel', style: { height: 320 } })))
+                h('div', { className: 'bf-skel bf-skel-sec' }),
+                [0, 1, 2].map((i) => h('div', { key: i, className: 'bf-skel bf-skel-row' })))),
+            h('div', { className: 'bf-skel bf-skel-side' })))
       }
 
       const blockers = runBlockers(data, hasData)
@@ -3973,26 +4306,42 @@ window.__ModuleLoader__.load({
         { k: 'comments', label: '评', n: quota.comments, max: limits.commentsPerDay, off: n0(limits.commentsPerDay) === 0 },
         /* 接话只有「每轮上限」，没有每日上限：如实不给上限与进度条，不造一个看着像配额的假数 */
         { k: 'proactive', label: '接话', n: quota.repliesProactive, max: null,
-          title: '每轮主动接话上限 ' + n0(limits.replyOthersPerRound) + '（不计入每日配额）' },
+          title: '每轮主动接话配额 ' + n0(limits.replyOthersPerRound) + '（不计入每日配额）' },
         { k: 'dynamics', label: '动态', n: quota.dynamics, max: limits.dynamicsPerDay, off: n0(limits.dynamicsPerDay) === 0 },
       ]
-      const nums = h('div', { className: 'bf-nums', 'data-block': 'overview-today' }, cells.map((c) => {
+      /* V7-L1：按「会不会真实写进 B 站」分主次 —— 评 / 接话 当主卡（环形），看 / 赞 / 动态 当次级条。
+       * 数字口径不变：仍然写「已用 / 上限」，上限为 0 才标「· 已关」。 */
+      const HERO_KEYS = ['comments', 'proactive']
+      const cellView = (c) => {
         const used = n0(c.n)
         const max = n0(c.max)
         const ratio = max ? Math.round((used / max) * 100) : 0
-        /* 类名不能叫 bf-num：那是「步进数字控件」（带边框与灰底），会把整格套成输入框外观 */
-        return h('div', { className: 'bf-tcell', key: c.k, 'data-k': c.k },
-          h('div', { className: 'bf-tcell-v' }, String(used), max ? h('small', null, '/ ' + max) : null),
-          /* 只有「显式 0 = 关掉」的项才写「· 关」；接话没有每日上限，不是关闭，不能这么标 */
-          h('div', { className: 'bf-tcell-l', title: c.title }, c.label + (c.off ? ' · 关' : '')),
-          c.sub ? h('div', { className: 'bf-tcell-l' }, c.sub) : null,
-          h('div', { className: 'bf-bar', role: 'img', 'aria-label': c.label + ' ' + used + (max ? ' / ' + max : '') },
+        return { used, max, ratio, label: c.label + (c.off ? ' · 已关' : '') }
+      }
+      const heroCell = (c) => {
+        const v = cellView(c)
+        return h('div', { className: 'bf-hero', key: c.k, 'data-k': c.k },
+          h(Ring, { p: Math.min(100, v.ratio), off: !v.max, label: c.label + ' ' + v.used + (v.max ? ' / ' + v.max : '') }),
+          h('div', { className: 'bf-hero-tx' },
+            h('div', { className: 'bf-tcell-v' }, h(TweenNum, { value: v.used }), v.max ? h('small', null, '/ ' + v.max) : null),
+            h('div', { className: 'bf-tcell-l', title: c.title }, v.label)))
+      }
+      const minorCell = (c) => {
+        const v = cellView(c)
+        return h('div', { className: 'bf-minor', key: c.k, 'data-k': c.k },
+          h('div', { className: 'bf-minor-h' },
+            h('div', { className: 'bf-tcell-l', title: c.title }, v.label),
+            h('div', { className: 'bf-minor-v' }, h(TweenNum, { value: v.used }), v.max ? h('small', null, '/ ' + v.max) : null)),
+          h('div', { className: 'bf-bar', role: 'img', 'aria-label': c.label + ' ' + v.used + (v.max ? ' / ' + v.max : '') },
             h('i', {
               // 用满（=100%）是正常状态，只有超配才标红
-              className: ratio > 100 ? 'over' : ratio >= 80 ? 'warn' : '',
-              style: { width: Math.min(100, ratio) + '%' },
+              className: v.ratio > 100 ? 'over' : v.ratio >= 80 ? 'warn' : '',
+              style: { width: Math.min(100, v.ratio) + '%' },
             })))
-      }))
+      }
+      const nums = h('div', { className: 'bf-nums', 'data-block': 'overview-today' },
+        h('div', { className: 'bf-heroes' }, cells.filter((c) => HERO_KEYS.includes(c.k)).map(heroCell)),
+        h('div', { className: 'bf-minors' }, cells.filter((c) => !HERO_KEYS.includes(c.k)).map(minorCell)))
 
       /* ── 最近说的：评论 / 接话 / 动态混排。只在数据变化时算一次（v4 每次渲染都全量展开两遍） ── */
       const actData = act && act.data
@@ -4004,7 +4353,7 @@ window.__ModuleLoader__.load({
             onClick: e.bvid ? () => onGo && onGo({ tab: 'records', bvid: e.bvid }) : null,
           })))
         : account && account.loggedIn === false
-          ? h('div', { className: 'bf-note' }, '登录后才能开始。')
+          ? h(EmptyState, { mascot: true, title: '还没有登录', text: '登录后才能开始。' })
           : latest
             ? [h('div', { className: 'bf-note', key: 'a' }, '今天还没说过话。'),
                /* 「上一次说的」不是今天的事实，必须写清是历史记录，否则紧挨着「今天还没说过话」看着自相矛盾 */
@@ -4029,6 +4378,12 @@ window.__ModuleLoader__.load({
         // 开启按钮只放一处：≥7 天没跑时提示卡里已经有了，这里不再重复
         if (!dormant) nextBtn = h(Btn, { small: true, variant: 'ghost', onClick: () => onAlert && onAlert({ act: 'auto-on' }) }, '开启自动值班')
       }
+      /* V7-L2：距上一轮过了多久（按 lastRunAt → nextRunAt 的间隔算），算不出来就不画条 */
+      const lastMs = Date.parse(String(round.lastRunAt || ''))
+      const nextMs = Number(duty.nextRunAt) || 0
+      const gapPct = Number.isFinite(lastMs) && nextMs > lastMs
+        ? Math.max(0, Math.min(100, Math.round(((Date.now() - lastMs) / (nextMs - lastMs)) * 100)))
+        : null
 
       /* ── 右栏 ② 近 7 天（服务端算；收赞没有数据源时给说明，不给假 0） ──
        * ⭐ trend 是「按天发评数」，本身有效；likesAvailable 只决定「收到点赞」这一格说不说。
@@ -4050,10 +4405,17 @@ window.__ModuleLoader__.load({
         !trend.length
           ? null
           : h('div', { className: 'bf-spark', role: 'img', 'aria-label': '近 7 天每天发评' },
-              trend.map((d, i) => h('div', { className: 'bf-spark-col', key: d.date || i, title: (d.date || '') + ' · 发评 ' + n0(d.count) },
-                h('div', { className: 'bf-spark-bars' },
-                  h('div', { className: 'bf-spark-b', style: { height: Math.max(2, Math.round((n0(d.count) / maxTrend) * 44)), opacity: n0(d.count) ? .85 : .2 } })),
-                h('div', { className: 'bf-spark-l' }, String(d.date || '').slice(5)))),
+              trend.map((d, i) => {
+                const n = n0(d.count)
+                /* 0 那天画虚线占位（不是一根几乎看不见的灰条），悬停仍能看日期与数值 */
+                return h('div', { className: 'bf-spark-col', key: d.date || i, title: (d.date || '') + ' · 发评 ' + n },
+                  h('div', { className: 'bf-spark-bars' },
+                    h('div', {
+                      className: 'bf-spark-b' + (n ? '' : ' zero'),
+                      style: n ? { height: Math.max(2, Math.round((n / maxTrend) * 44)) } : null,
+                    })),
+                  h('div', { className: 'bf-spark-l' }, String(d.date || '').slice(5)))
+              }),
             maxTrend <= 1 && !trend.some((d) => n0(d.count)) ? h('div', { className: 'bf-scs' }, '近 7 天没有发言') : null))
 
       /* ── 右栏 ③ 上一轮：上一轮就是今天那一轮时不再重复计数；发言门控从常驻一张卡降为这里一行 ── */
@@ -4126,10 +4488,17 @@ window.__ModuleLoader__.load({
                 h(Btn, { small: true, variant: 'ghost', onClick: () => onGo && onGo({ tab: 'records' }) }, '全部记录')),
               saidBody)),
           h('aside', { className: 'bf-sidecard', 'aria-label': '接下来与最近' },
-            h('section', { className: 'bf-scsec' },
+            h('section', { className: 'bf-scsec bf-nextbox' },
               h('div', { className: 'bf-sch' }, '下一轮', nextBtn ? h(Sp) : null, nextBtn),
               h('div', { className: 'bf-scv' }, nextTitle),
-              nextSub ? h('div', { className: 'bf-scs' }, nextSub) : null),
+              nextSub ? h('div', { className: 'bf-scs' }, nextSub) : null,
+              gapPct == null
+                ? null
+                : h('div', {
+                    className: 'bf-bar', role: 'img',
+                    'aria-label': '距上一轮已过 ' + gapPct + '%（下一轮在 ' + nextLabel + '）',
+                    title: '距上一轮已过 ' + gapPct + '%',
+                  }, h('i', { style: { width: gapPct + '%' } }))),
             spark,
             h('section', { className: 'bf-scsec' },
               h('div', { className: 'bf-sch' }, '上一轮', h(Sp),
@@ -4142,7 +4511,7 @@ window.__ModuleLoader__.load({
     /* ═══════════════════════ §9 页面壳（3 页签，v5） ═══════════════════════ */
 
     /** 吸顶栏：页签 + 运行状态 + 账号 + 唯一主操作。v4 的页头（标题 + 介绍 + 工具条，约占 110px）取消。 */
-    function ConsoleHeader({ tab, onTab, rt, live, onLogin, onRun, onStop }) {
+    function ConsoleHeader({ tab, onTab, rt, live, onLogin, onRun, onStop, runBusy }) {
       const data = (rt && rt.data) || {}
       const hasData = !!(rt && rt.data && Object.keys(rt.data).length > 0)
       const running = !!(data.round && data.round.running) || !!(live && live.data && live.data.running)
@@ -4156,7 +4525,7 @@ window.__ModuleLoader__.load({
           TABS.map(([k, label]) => h('button', {
             key: k, role: 'tab', 'aria-selected': String(tab === k), id: 'bf-tab-' + k,
             'aria-controls': 'bf-panel-' + k, title: PAGE_INTRO[k], onClick: () => onTab(k),
-          }, label))),
+          }, label, h('span', { className: 'bf-tab-ic', 'aria-hidden': 'true' }, h(Icon, { name: TAB_ICON[k], size: 16 }))))),
         h('div', { className: 'bf-hdr' },
           h('span', { className: 'bf-hdst', role: 'status' },
             !hasData
@@ -4177,10 +4546,12 @@ window.__ModuleLoader__.load({
           running
             ? h(Btn, { variant: 'danger', onClick: onStop }, h(Icon, { name: 'stop' }), T.stop)
             : h(Btn, {
-                variant: 'primary', onClick: onRun, disabled: !canRun,
+                variant: 'primary', onClick: onRun, disabled: !canRun || !!runBusy,
                 title: canRun ? '按当前配置跑一轮值班' : '暂不可用：' + blockers.join('、'),
                 'aria-disabled': !canRun,
-              }, h(Icon, { name: 'play' }), T.run)))
+                'aria-busy': runBusy ? 'true' : undefined,
+              }, h('span', { className: runBusy ? 'bf-spin' : '', style: { display: 'inline-flex' } },
+                h(Icon, { name: runBusy ? 'spin' : 'play' })), runBusy ? '启动中…' : T.run)))
     }
 
     /** 配置页：左侧 5 组常驻，点哪组只看哪组 */
@@ -4190,7 +4561,7 @@ window.__ModuleLoader__.load({
         h('nav', { className: 'bf-cfgnav', 'aria-label': '配置分组' },
           CFG_SECTIONS.map(([k, label]) => h('button', {
             key: k, 'aria-current': String(cur === k), onClick: () => onSection(k),
-          }, label)),
+          }, h('span', { className: 'bf-nav-ic', 'aria-hidden': 'true' }, h(Icon, { name: CFG_ICON[k], size: 16 })), label)),
           h('div', { className: 'bf-cfgtip' }, '改了要保存才生效；保存只写覆盖层，不动你的配置文件。')),
         h('div', { className: 'bf-config', style: { gap: 0 } },
           h(ConfigPane, { ov, initial, section: cur, persona, initialPersonaTab, initialPersonaPage })))
@@ -4262,14 +4633,18 @@ window.__ModuleLoader__.load({
         }
         rt.refresh()
       }, [rt.refresh, showNotice])
+      const [runBusy, setRunBusy] = React.useState(false)
       const onRun = React.useCallback(async () => {
         let r = null
+        setRunBusy(true)
         try {
           r = await apiPost('/run')
         } catch (e) {
           showNotice('error', '启动失败：' + String(e?.message ?? e))
           rt.refresh()
           return
+        } finally {
+          setRunBusy(false)
         }
         /* runDuty 的失败是「HTTP 200 + started:false + error」：
            找不到 CLI / 上一轮没结束 / overlay 写不出，全走这条，不提示就等于没反应。 */
@@ -4359,6 +4734,9 @@ window.__ModuleLoader__.load({
       const sb = data && data.shadowban && typeof data.shadowban === 'object' ? data.shadowban : null
       const invisible = sb && Array.isArray(sb.items) ? sb.items : null
 
+      /* 记录空态要能直接「跑一轮」，和吸顶栏用同一个 runBlockers */
+      const runBlocked = runBlockers((rt && rt.data) || {}, !!(rt && rt.data && Object.keys(rt.data).length > 0))
+
       let body = null
       if (tab === 'today') {
         body = h(TodayPage, {
@@ -4373,6 +4751,8 @@ window.__ModuleLoader__.load({
           initial: init && init.reports ? { reports: init.reports } : null,
           target: recTarget, ui: recUi, onUi: setRecUi, invisible,
           fetchError: actHook.error, reportDay, onReportDay: setReportDay,
+          loading: !act.data && !actHook.error,
+          onRun, runBusy, runBlocked,
         })
       } else if (tab === 'config') {
         body = h(ConfigPage, {
@@ -4384,20 +4764,19 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'bf-console bf-root', 'data-tab': tab, ref: rootRef },
         h('div', { className: 'bf-page bf-page-v5' },
-          h(ConsoleHeader, { tab, onTab: setTab, rt, live, onLogin, onRun, onStop }),
-          notice ? h('div', {
-            className: 'bf-banner ' + (notice.tone === 'ok' ? 'ok' : 'error'), role: 'status', 'aria-live': 'polite',
-            style: { marginTop: 12 },
-          },
-            h('span', { style: { minWidth: 0, overflowWrap: 'anywhere' } }, notice.text),
-            h(Sp),
-            h(Btn, { small: true, variant: 'ghost', onClick: () => setNotice(null) }, '知道了'),
-          ) : null,
+          h(ConsoleHeader, { tab, onTab: setTab, rt, live, onLogin, onRun, onStop, runBusy }),
           h('section', {
             role: 'tabpanel', id: 'bf-panel-' + tab, 'aria-labelledby': 'bf-tab-' + tab,
             style: { display: 'flex', flexDirection: 'column', minWidth: 0 },
           }, body),
         ),
+        /* V6-P2：回执改成固定在底部居中的 toast，不再挤占首屏（原来插在吸顶栏下面会把工作台往下顶） */
+        notice ? h('div', {
+          className: 'bf-toast ' + (notice.tone === 'ok' ? 'ok' : 'error'), role: 'status', 'aria-live': 'polite',
+        },
+          h('span', null, notice.text),
+          h(Btn, { small: true, variant: 'ghost', onClick: () => setNotice(null) }, '知道了'),
+        ) : null,
         loginOpen ? h(LoginModal, { onClose: () => setLoginOpen(false), onLoggedIn }) : null,
         h(ConfirmHost),
       )
