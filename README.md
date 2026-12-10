@@ -61,7 +61,7 @@
 
 **评论区互动。** 支持发表评论、楼中楼接话、跟进别人对自己的回复、点赞与发动态。配额按天和按轮分别计算；同一目标只回复一次，由宿主注入清单与工具层硬拦截共同保证。
 
-**记录与止损。** Agent 通过 `bili_ledger_append` 与 `bili_report_append` 写账本和日报。发出的评论会在下一轮第 0 步被旁路核对；当天两条以上被核为不可见，自动值班暂停，等待账号主人在控制台确认恢复。
+**记录与止损。** 值班轮里 MCP 工具自动把点赞 / 评论 / 接话 / 动态写进账本，宿主轮末从账本渲染日报；模型不写任何文件。发出的评论会在下一轮第 0 步被旁路核对；当天两条以上被核为不可见，自动值班暂停，等待账号主人在控制台确认恢复。
 
 **人设。** 人设卡、今日状态、真实语料、见闻与体检结果会按位置编译进提示词：身份与红线放在章程之前，行为约束放在整轮末尾，现场见闻在生成期按需读取。控制台可预览编译结果、修改卡、查看版本与回滚。
 
@@ -99,7 +99,7 @@ python -m venv .venv
 # ./.venv/bin/python -m pip install -r requirements.txt          # macOS / Linux
 ```
 
-把 `dsh-plugin/cordis.patch.yml` 里的 `command` / `args` / `cwd` 改成你的项目路径，安装并重启 DSH：
+安装 bundle 并重启 DSH（`cordis.patch.yml` 里的路径从插件位置自动推导，无需手工修改）：
 
 ```bash
 dsh plugin --profile desktop add link:<项目路径>/dsh-plugin
@@ -131,7 +131,7 @@ BilibiliPlayer/
 │   ├── prompts/             # 值班章程与人设卡
 │   ├── locale/              # 中英文案
 │   ├── test/                # node --test 单测与离线脚本
-│   └── cordis.patch.yml     # bundle 挂载声明（需改本机路径）
+│   └── cordis.patch.yml     # bundle 挂载声明（路径自动推导）
 ├── docs/
 │   ├── INSTALL.md           # 安装与客户端配置
 │   ├── ARCHITECTURE.md      # 维护者架构说明
@@ -166,7 +166,7 @@ BilibiliPlayer/
 - 运行时事实来源是人设卡：`dsh-plugin/prompts/persona/*.card.json`。
 - 默认卡为 `whale.card.json`（豆腐，v4.0.0），社区二创、非官方、仅限非商业使用。
 - 另附 `elaina.card.json` 与 `generic.card.json`，可在控制台切换或作为改写起点。
-- `prompts/duty.md` 是值班章程，规定内容判据、评论与接话纪律、提示注入防御、报告契约与记账契约。
+- `prompts/duty.md` 是值班章程，规定内容判据、评论与接话纪律、提示注入防御。记账 / 报告 / 判重已下沉到 MCP 工具层。
 - 控制台「配置 → 人设」是编辑入口，可预览编译结果、查看体检与版本、回滚。
 
 人设编译分三通道：C1 放在章程之前，只放身份与见闻索引；章程位于中段；C2 放在整轮末尾，承载今日状态、语料样本与最后一公里提示。现场见闻通过 `bili_persona_lore` 在生成期按需读取。

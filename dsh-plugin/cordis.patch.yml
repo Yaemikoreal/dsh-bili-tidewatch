@@ -4,21 +4,40 @@
 #    白名单门禁由 mcp_server.py 的 BILI_MCP_TOOLS 实现（未设 = 全量，兼容既有用法）。
 # 2) bili-fenshen —— Host 插件本体（值班调度/手动触发/日志）。
 #
-# ⚠️ 换机器部署：把下面 command / args / cwd 三处绝对路径改成你的项目实际位置
-#    （index.js 侧的路径已自动从插件位置推导，无需改动）。
+# 路径全部从插件自身位置推导（host 插件位置 = <项目根>/dsh-plugin，项目根 = 上一级），
+# 换机器 / clone 到任意位置都无需改动本文件：
+#   - 挂载 2 的 paths.* 由 index.js 在 apply() 里推导；
+#   - 挂载 1 的 command / args / cwd 由下面的 !!js 表达式在宿主 loader 求值时推导。
+#
+# !!js 写法约束（依据宿主 DeepSeek Harness 0.2.2-rc.1 的实现与自带补丁）：
+#   - 宿主求值器是 `with (ctx) { eval(expr) }`。bundle patch 行里可以依赖的公开名字是
+#     baseUrl（配置工程根 = profile 目录）和全局 process（含 process.getBuiltinModule）；
+#     宿主并不注入 __plugin_dir / __require 之类的名字，凭空使用会得到 undefined。
+#   - 宿主自带的 dsh-skill-filesystem 补丁同样用
+#     createRequire(baseUrl).resolve('<包>/package.json') 定位包目录。本包有 exports 限制，
+#     故改为 resolve 包名本身（入口在包根一层），dirname 两次即项目根。
+#   - !!js 是 kind:scalar 的自定义类型，只能打在「值」或数组项上。打在键上（如 !!js command:）
+#     会构造出对象键，多个这类键在 js-yaml 里坍缩成同一个 [object Object]，直接报
+#     duplicated mapping key —— 整个 patch 解析失败。
+#   - 表达式一律写成单行双引号字符串（裸标量里「冒号+空白」会被 YAML 当成映射键）。
+#
+# 前提：本包须以可解析的依赖安装在 profile 里（link: 或 npm 安装）；
+# package.json 的 exports["."] 必须保持在包根下一层文件，否则项目根推导会偏移。
+# 守卫：test/bundle-patch.test.js 用宿主同款 JsExpr schema + with(ctx) 求值器验证。
 - insert:
     - id: bili-fenshen-mcp
       name: '@deepseek-ai/dsh-mcp-client'
       config:
         serverName: bili-fenshen
         transport: stdio
-        command: E:\myproject\BilibiliPlayer\.venv\Scripts\python.exe
-        args:
-          - E:\myproject\BilibiliPlayer\mcp_server.py
+        # 跨平台 venv 解释器：Windows 先试 .venv/Scripts/python.exe，其余先试 .venv/bin/python；
+        # 都找不到就回退列表第一个（spawn 时会给出明确报错）
+        command: !!js "(() => { const path = process.getBuiltinModule('node:path'); const fs = process.getBuiltinModule('node:fs'); const root = path.dirname(path.dirname(process.getBuiltinModule('node:module').createRequire(baseUrl + '/package.json').resolve('dsh-bili-fenshen'))); const win = process.platform === 'win32'; const cands = win ? [path.join(root, '.venv', 'Scripts', 'python.exe'), path.join(root, '.venv', 'bin', 'python'), path.join(root, '.venv', 'bin', 'python3')] : [path.join(root, '.venv', 'bin', 'python'), path.join(root, '.venv', 'bin', 'python3'), path.join(root, '.venv', 'Scripts', 'python.exe')]; return cands.find((p) => fs.existsSync(p)) || cands[0]; })()"
+        args: !!js "(() => { const path = process.getBuiltinModule('node:path'); const root = path.dirname(path.dirname(process.getBuiltinModule('node:module').createRequire(baseUrl + '/package.json').resolve('dsh-bili-fenshen'))); return [path.join(root, 'mcp_server.py')]; })()"
         env:
           PYTHONUTF8: '1'
           PYTHONIOENCODING: 'utf-8'
-        cwd: E:\myproject\BilibiliPlayer
+        cwd: !!js "(() => { const path = process.getBuiltinModule('node:path'); return path.dirname(path.dirname(process.getBuiltinModule('node:module').createRequire(baseUrl + '/package.json').resolve('dsh-bili-fenshen'))); })()"
         failOnStartupError: true
     - id: bili-fenshen
       name: 'dsh-bili-fenshen'
@@ -27,4 +46,3 @@
       # 会写入 <家目录>/config.json 覆盖层，不必改这个文件）。要直接写死就取消下面注释：
       #   modelProvider: deepseek-account
       #   modelName: deepseek-flash
-      #   modelReasoningEffort: high
