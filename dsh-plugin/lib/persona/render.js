@@ -16,7 +16,8 @@ export { compilePersona, buildCore, buildTail, buildState, renderPersonaText }
 
 /** 人设两段的块标题（与升级前逐字一致，改动会改变注入字节）。 */
 export const LAYER_TITLES = Object.freeze({
-  core: (tag) => `人设（${tag} · 按这个来说话）`,
+  // 2026-12-10：标题不再带版本号与"按这个来说话"的指令口吻——那是"你在扮演"的自我暗示。
+  core: () => '我记得的自己',
   lore: () => '你的生活（相关时才用；要用先读正文）',
   state: () => '你这会儿的状态',
   samples: () => '手感（看落点，别抄内容）',

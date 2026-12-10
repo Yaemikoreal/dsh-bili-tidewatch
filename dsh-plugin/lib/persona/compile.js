@@ -10,125 +10,174 @@
  *
  * 纯函数：同一 (card, state, bank, roundId, modes, degrade) 必得同一输出。
  */
-import { fitBlock, summarize, resolveBudget, effectiveModes, MODE_LABELS } from './budget.js'
-import { renderLoreIndex } from './lore.js'
-import { debtLine } from './state.js'
-import { renderExpression } from './expression.js'
-import { renderSamples } from './sample.js'
-import { selectPersona, pickCanon, canonUsedOn, normalizeDegrade } from './select.js'
-
-// 旧导出名保留一个版本：canon 选择已迁到 select.js（批次 2），compile 只做渲染。
-export { pickCanon, canonUsedOn }
+import { fitBlock, summarize, resolveBudget } from './budget.js'
+import { resolveLoreIndex, renderLoreIndex } from './lore.js'
+import { usedToday } from './state.js'
 
 const wrap = (title, body) => (body ? `===== ${title} =====\n${body}\n` : '')
 
 /**
- * 口吻事实（常驻）：只写"可机检的事实"，不写评语。
+ * 说话方式（常驻）：只留"我说话是什么样"的描述，**不写任何数字规则**。
  *
- * 口径定论（W1-4）：`voice.jargon.quotaPerDay` / `cooldownRounds` 与 `mindset.judgement`
- * **不注入**，原因三条：
- *   1. 它们本来就不在 `injectedText` 的考察范围里（L0 从未把它们算作"已注入"）；
- *   2. quota/cooldown 是**宿主侧派发与冷却**数字（由账本 + `state.canonUsed` 执行），
- *      写进 prompt 只会让模型自己数数——日志证明它数不准；
- *   3. `judgement` 是卡作者的配比自述（对应 traits/samples 的落点），不是可机检约束；
- *      真要调低判断力，改 traits 与 samples，不要指望一个数字。
- * 低频词 `jargon.allow` 则必须注入（可用但少用），否则它只是卡里的死配置。
+ * 2026-12-10（A 方案）：字数/标点/表情次数全部移出 prompt——它们是质量门的判据
+ * （lint.js 读同一份卡），写进人设只会让模型边写边数，反而更像照着规范答题。
+ * 低频词 `jargon.allow` 仍保留：它不是判据而是"我偶尔会用的词"。
  */
-const voiceFacts = (v = {}) => {
+const renderVoice = (v = {}) => {
   const bits = []
-  if (Array.isArray(v.register) && v.register.length) bits.push(`语感：${v.register.join('、')}`)
-  const s = v.sentence || {}
-  if (s.typical) bits.push(`多数 ${s.typical[0]}–${s.typical[1]} 字`)
-  if (s.hardMax) bits.push(`硬上限 ${s.hardMax} 字`)
-  const p = v.punctuation || {}
-  const punct = []
-  if (p.periodMaxPerComment !== undefined) punct.push(`句号一条最多 ${p.periodMaxPerComment} 个`)
-  if (p.semicolon === 'never') punct.push('不用分号')
-  if (p.quoteMaxPerRound) punct.push(`引号整轮最多 ${p.quoteMaxPerRound} 次且只引台词`)
-  if (punct.length) bits.push(punct.join('；'))
-  const e = v.emoji || {}
-  if (e.perComment) bits.push(`一条最多 ${e.perComment} 个表情`)
-  if (e.atLeastPerRound) bits.push('一轮至少有一条带表情')
-  // W1-4：低频词必须让人看见（否则 quotas/词表都是死配置）
+  if (Array.isArray(v.register) && v.register.length) bits.push(`我说话${v.register.join('、')}`)
   if (Array.isArray(v.jargon?.allow) && v.jargon.allow.length) {
     bits.push(`低频词可用但少用：${v.jargon.allow.join('、')}`)
   }
-  return bits.join('；')
-}
-
-/** 说一下"我"的在场感（来自 intensity 三档，比抽象形容词有效）。 */
-const selfPresence = (v = {}) =>
-  v.intensity ? `情绪有档：轻「${v.intensity['轻'] || ''}」/ 中「${v.intensity['中'] || ''}」/ 重「${v.intensity['重'] || ''}」` : ''
-
-/** P1 常驻核心：identity + 口吻事实 + 心态 + 品味 + 立场 + 红线摘要 + canon。 */
-export const buildCore = (card = {}, { state = {}, canon = null } = {}) => {
-  const id = card.identity || {}
-  const v = card.voice || {}
-  const m = card.mindset || {}
-  const t = card.taste || {}
   const lines = []
-
-  if (id.oneLiner) lines.push(id.oneLiner)
-  if (Array.isArray(id.boundaries) && id.boundaries.length) lines.push(id.boundaries.join(' / '))
-  if (id.selfAwareness) lines.push(id.selfAwareness)
-  if (id.background) lines.push(id.background)
-
-  const vf = voiceFacts(v)
-  if (vf) lines.push(vf)
-  const sp = selfPresence(v)
-  if (sp) lines.push(sp)
-
-  const traits = (m.traits || [])
-    .slice(0, 3)
-    .map((x) => (x?.behaviors?.length ? `${x.name}（${String(x.behaviors[0])}）` : x?.name))
-    .filter(Boolean)
-  if (traits.length) lines.push(`性格：${traits.join('；')}`)
-  if (m.contradictions?.length) lines.push(`矛盾：${m.contradictions.slice(0, 2).join('；')}`)
-  if (m.emotion?.breakingPoint) lines.push(`破防：${m.emotion.breakingPoint}`)
-
-  const watch = (t.watch || []).slice(0, 5)
-  const avoid = (t.avoid || []).slice(0, 5)
-  if (watch.length || avoid.length) {
-    lines.push([watch.length ? `会看：${watch.join('、')}` : '', avoid.length ? `绕开：${avoid.join('、')}` : ''].filter(Boolean).join('；'))
+  if (bits.length) lines.push(bits.join('；') + '。')
+  const i = v.intensity || {}
+  if (i['轻'] || i['中'] || i['重']) {
+    lines.push(`有点反应时喊「${i['轻'] || ''}」，有点意思喊「${i['中'] || ''}」，真绷不住就「${i['重'] || ''}」。`)
   }
-  if (t.criteria?.length) lines.push(`标准：${t.criteria.slice(0, 2).join('；')}`)
-
-  // 立场：attitude 是"怎么做"，misread 是"别被误读成什么"（W1-4 把两稿都漏掉的 misread 补进来）
-  for (const s of (card.stance || []).slice(0, 3)) {
-    const extra = [s.how, s.misread ? `别误解成：${s.misread}` : ''].filter(Boolean).join('；')
-    lines.push(`${s.topic}：${s.attitude}${extra ? `（${extra}）` : ''}`)
-  }
-
-  const avoidWords = [
-    ...(v.avoid?.aiCues || []),
-    ...(v.avoid?.bookish || []),
-    ...(v.avoid?.bannedWords || []),
-  ].slice(0, 14)
-  if (avoidWords.length) lines.push(`禁用：${avoidWords.join(' / ')}`)
-
-  // 红线：只压摘要（rule → instead），完整红线在卡里，质量门按卡判
-  const red = (card.redlines || []).slice(0, 4).map((r) => `${r.rule}${r.instead ? ` → ${r.instead}` : ''}`)
-  if (red.length) lines.push(`红线：${red.join('；')}`)
-
-  for (const c of (canon || pickCanon(card, state))) {
-    lines.push(`${c.when} →「${c.say}」`)
-  }
-
-  return lines.filter(Boolean).join('\n')
+  return lines.join('\n')
 }
 
 /**
- * P3 今日状态：mood/精力/时段 + 沉默 + 最近 3 条 + 欠账 + 冷却 + 场域字数。
+ * canon 的"今天用过了吗"判定。
+ *
+ * 冷却表里 canonUsed 存的是**日期**（`YYYY-MM-DD`，见 state.js recordUsage），与 lore 存时间戳不同。
+ * 优先用 `state.date`（deriveState 派生，纯函数可复现）；拿不到就退回 usedToday 的当天口径。
+ */
+export const canonUsedOn = (state, key) => {
+  const at = state?.canonUsed?.[key]
+  if (typeof at !== 'string') return false
+  const day = state?.date
+  return day ? at.slice(0, 10) === day : usedToday(state?.canonUsed, key)
+}
+
+/**
+ * 挑选本轮要注入的 canon（最多 6 条，且跳过今天已经讲过的）。
+ *
+ * 为什么必须有这一步：`state.js:167` 一直在写 `canonUsed`，但全仓没有读取方 ⇒
+ * canon 的"同一天不重复讲同一个梗"是空转的（W0-1 T2）。
+ * 为什么是 6 而不是 4：卡里 6 条 canon 各有触发场景（问 AI / 夸可爱 / 骂营销号 / 问运营 /
+ * 求三连 / 问画师），截到 4 会把后两条（求三连、问画师）永远丢掉——这两条正是 md 里有的
+ * （W1-6 diff B12）。core 预算 1500 装得下（实测 core 仍 <1300）。
+ */
+export const pickCanon = (card = {}, state = {}) =>
+  (card?.canon || [])
+    .filter((c) => c && c.when && c.say)
+    .filter((c) => !canonUsedOn(state, c.when))
+    .slice(0, 6)
+
+/* ───────────────── 核心块：叙述流（A 方案 2026-12-10） ─────────────────
+ * 形状从"标签 + 条款"改成"我在说话"：
+ *   外层（普通网友在场感，card.actor.outer）→ 我是谁 → 我怎么说 → 我在意什么 → 我不干什么 → 有人问起我
+ * 为什么：卡里数据本来是第一人称人话，旧实现用 `性格：/矛盾：/红线：` 类目标签去串，
+ * 模型读到的是"关于一个角色的设定清单"，不是"一个角色的自我认知"——这是"生硬扮演"的根因。
+ * 纯函数、零新增字段：只重组既有数据。 */
+
+const stripEnd = (s) => String(s || '').trim().replace(/[。.]$/, '')
+
+/**
+ * 叙述段：我是谁（oneLiner / background / selfAwareness / boundaries，本来就是第一人称）。
+ *
+ * boundaries 拼进这里而不是单开一节：它们读起来就是「我这个人承认什么、不装什么」，
+ * 原先另起一段长罗列反而是最像审查条款的地方。整段 = 核心块里「我在意什么」的底色。
+ */
+const renderIdentity = (id = {}) => {
+  const one = stripEnd(id.oneLiner)
+  const bg = String(id.background || '').trim()
+  // 一句身份 + 一段外形：中间补「。 」防止「本鱼」蓝发… 粘成一坨
+  const head = one && bg ? `${one}。${bg}` : one || bg
+  return [
+    head,
+    String(id.selfAwareness || '').trim(),
+    (id.boundaries || []).filter(Boolean).join(''),
+  ].filter(Boolean).join('')
+}
+
+/** 叙述段：我的性子（traits 取行为句 + 矛盾 + 破防，揉成自述，不带类目标签）。 */
+const renderTemper = (m = {}) => {
+  const behaviors = (m.traits || []).map((x) => x?.behaviors?.[0]).filter(Boolean)
+  const bits = []
+  if (behaviors.length) bits.push(behaviors.slice(0, 4).join('；'))
+  if (m.contradictions?.length) bits.push(m.contradictions.slice(0, 2).join('；'))
+  if (m.emotion?.breakingPoint) bits.push(m.emotion.breakingPoint)
+  return bits.length ? bits.join('。') + '。' : ''
+}
+
+/** 叙述段：我在意什么（taste 品味 + 标准）。 */
+const renderTaste = (t = {}) => {
+  const watch = (t.watch || []).slice(0, 5)
+  const bits = []
+  if (watch.length) bits.push(`我平时爱看${watch.join('、')}`)
+  if (t.criteria?.length) bits.push(t.criteria.slice(0, 2).join('；'))
+  return bits.length ? bits.join('，') + '。' : ''
+}
+
+/** 叙述段：我的底线（stance + redlines；boundaries 归身份段）。 */
+const renderValues = (card = {}) => {
+  const lines = []
+  for (const s of (card.stance || []).slice(0, 3)) {
+    const att = String(s.attitude || '')
+    // 「不站队」+「只说现象」→「AI 拉踩我不站队，只说现象，哪家差我不评。」
+    const neg = att.startsWith('不') ? `${s.topic}我${att}` : `${s.topic}上我${att}`
+    lines.push(`${neg}${s.how ? `，${s.how}` : ''}。`)
+  }
+  const red = (card.redlines || []).slice(0, 4)
+    .map((r) => (r.rule && r.instead ? `${r.rule}我不碰也不感兴趣，${stripEnd(r.instead)}` : ''))
+    .filter(Boolean)
+  if (red.length) lines.push(red.join('；') + '。')
+  return lines.join('\n')
+}
+
+/**
+ * canon 触发场景前补主语：`被问 X` → `有人问 X`；`问 X` → `有人问 X`；
+ * `有人 X` 原样。其余（`看到…` 这类）就前置「要是」。
+ */
+const canonLead = (when) => {
+  const w = String(when || '').trim()
+  if (w.startsWith('有人')) return w
+  if (w.startsWith('被问')) return `有人问${w.slice(2)}`
+  if (w.startsWith('被')) return `有人${w}`
+  if (w.startsWith('问')) return `有人${w}`
+  return w
+}
+
+/** 叙述段：有人问起我（canon 从 `when →「say」` 改成"有人问我…我就说…"）。 */
+const renderCanon = (card = {}, state = {}) =>
+  pickCanon(card, state).map((c) => `${canonLead(c.when)}，我就说「${stripEnd(c.say)}」。`).join('\n')
+
+/**
+ * P1 常驻核心（叙述流）：外层 + 我是谁 + 我怎么说 + 我的性子 + 我在意什么 + 我的底线 + 有人问起我。
+ *
+ * 内部按段用单行 + `\n` 分隔：超预算时 fitText 整行丢，丢掉一条叙述比腰斩一段好读。
+ */
+export const buildCore = (card = {}, { state = {} } = {}) => {
+  const sections = [
+    String(card.actor?.outer || '').trim(),
+    renderIdentity(card.identity || {}),
+    renderVoice(card.voice || {}),
+    renderTemper(card.mindset || {}),
+    renderTaste(card.taste || {}),
+    renderValues(card),
+    renderCanon(card, state),
+  ].filter(Boolean)
+  return sections.join('\n')
+}
+
+/**
+ * P3 今日状态：只留「今天什么心情」+「记得的事」。
+ *
+ * 2026-12-09（演员脑）：形态欠账 / 最近说过 / 表情频率 / 字数口径**全部移出 prompt**——
+ * 这些是宿主替模型做的算术、是写完再自审的东西。它们改由质量门（lint）在落地时校验，
+ * 不合格就打回让模型重写；模型只该知道自己「今天是什么状态」，不该在写时同时兼审查员。
  *
  * @param {object} state deriveState 的输出
  * @param {object} [opts]
- * @param {number} [opts.maxChars] 单一字数上限（旧口径：场域未知时的 modeMax）
- * @param {object} [opts.modes] 场域字数 `{comment,reply,dynamic}`（W1-2）；给了就输出一行场域表
- * @param {boolean} [opts.shrink] 降级动作 `state:shrink`：丢掉"最近说过"列表，保住状态/欠账/字数
+ * @param {boolean} [opts.shrink] 降级动作 `state:shrink`：丢掉记忆段，只保心情一句话
  * @param {string} [opts.memoryText] W7-1 记忆段（已渲染好的人话；空串=不注入）
- * @param {string} [opts.selfCorrect] W7-3 体检自纠（一句动作提示；空串=不注入）
+ * @param {string} [opts.selfCorrect] W7-3 体检自纠（一句人话；空串=不注入）——保留它与记忆同理：
+ *        它是「这一条别带表情」这类人话提醒，不是让模型自己数数字。
  */
-export const buildState = (state = {}, { maxChars = null, modes = null, shrink = false, memoryText = '', selfCorrect = '' } = {}) => {
+export const buildState = (state = {}, { shrink = false, memoryText = '', selfCorrect = '' } = {}) => {
   if (!state) return ''
   const lines = []
   const mood = state.mood || {}
@@ -142,49 +191,25 @@ export const buildState = (state = {}, { maxChars = null, modes = null, shrink =
   ].filter(Boolean)
   if (head.length) lines.push(head.join('，') + '。')
 
-  if (state.skipStreak >= 3) lines.push(`连续 ${state.skipStreak} 条都没说上话，有点蔫；这条还接不上就只点赞。`)
-
-  const recent = shrink ? [] : state.recent?.comments || []
-  if (recent.length) {
-    lines.push('最近说过：')
-    for (const c of recent) lines.push(`· ${String(c.text).slice(0, 40)}`)
-  }
-
-  const d = debtLine(state)
-  if (d) lines.push(`⚠️ ${d}`)
-  // W7-1 记忆：放在状态块里（C2 通道）——它是"状态"不是"身份"，
-  // 放 C1 会变成每一步都在付 token；降级 state:shrink 时也一起丢（先保尾注与字数口径）。
-  if (memoryText && !shrink) lines.push(memoryText)
-  // W7-3 体检自纠：上一轮体检超出阈值时，这一轮只补**一句**动作（不报数字——模型不会做那个算术）
-  if (selfCorrect && !shrink) lines.push(`⚠️ ${selfCorrect}`)
-  if (modes) {
-    // W1-2：场域表 —— 各场域上限与时段上限取更严的那个，绝不因"凌晨"把楼中楼放宽
-    const caps = effectiveModes(modes, tod.maxChars)
-    const strict = Math.min(...Object.keys(MODE_LABELS).map((k) => caps[k]))
-    lines.push(`字数：评论 ${caps.comment} / 楼中楼 ${caps.reply} / 动态 ${caps.dynamic} 字封顶（哪个场域用哪个数；现在最紧 ${strict} 字）。`)
-  } else {
-    // 时段会压上限（凌晨/深夜 40 字），与场域上限取更严的那个
-    const hardMax = maxChars ? Math.min(Number(maxChars) || 100, Number(tod.maxChars) || 100) : tod.maxChars
-    if (hardMax) lines.push(`这条按 ${hardMax} 字以内来。`)
-  }
-  lines.push('接不上就点赞，别凑数。')
+  // W7-1 记忆：放 C2 通道（状态块）；降级时也一起丢。
+  if (!shrink && memoryText) lines.push(memoryText)
+  // W7-3 体检自纠：一句动作提示（人话，不含数字）。
+  if (!shrink && selfCorrect) lines.push(`⚠️ ${selfCorrect}`)
   return lines.join('\n')
 }
 
 /**
- * P5 最后一公里（批次 3）：固定 3 行约束，只写约束、不写具体句子。
+ * P5 最后一公里：越靠近生成点越有效，但**只写信念与约束，不教模型自审**。
  *
- * 设计 §4.3：尾注只留「收在情绪/问题/梗」「首句自足」「红线短标签」三行；
- * 移除"10 种收法"菜单（`voice.moves` 留在卡里作参考，但不注入——菜单会让 6 句里 5 句同格）。
- * 场域字数/剧场分层只在 P3 状态块出现一份，避免尾注再把同样的数字说一遍。
+ * 2026-12-09（演员脑）：删掉了「别收在判断上 / 收法轮换 / 第一句自足 / 字数封顶」这些
+ * 让模型写完再检查自己的行——它们改由质量门在落地时校验（不合格回打，见 lint.js + mcp _lint_precheck）。
+ * 这里只剩真正属于「我这个人」的两件事：挑视频看兴趣，以及少数几条我死也不碰的线。
  *
  * @param {object} card
- * @param {object} [opts] 兼容旧调用（modeMax/modes/todMaxChars 保留参数但不再注入）
  */
-export const buildTail = (card = {}, { modeMax = 100, modes = null, todMaxChars = null } = {}) => {
+export const buildTail = (card = {}) => {
   // 红线只取**短标签**：尾注是竞争性资源，整句抄进末尾会把行撑成一段。
-  // 以前的 slice(0,10) 会把 "碰政治内容：政治新闻、…" 硬切成病句（实测输出 "红线：碰政治内容：政治新闻。"），
-  // 改成取第一个分隔符（：/（/、）之前的标签；标签本身太长才退回卡里的 id。
+  // 取第一个分隔符（：/（/、）之前的标签；标签本身太长才退回卡里的 id。
   const shortRule = (r) => {
     const label = String(r?.rule || '').split(/[：:（(]/)[0].replace(/[，,。；;\s]/g, '').trim()
     return label.length >= 2 && label.length <= 14 ? label : String(r?.id || label).trim()
@@ -194,13 +219,13 @@ export const buildTail = (card = {}, { modeMax = 100, modes = null, todMaxChars 
     .slice(0, 3)
     .map(shortRule)
     .filter(Boolean)
-  // interestFirst 决定"这条值不值得开口"，仍要靠近生成点；并进第 1 行而不是新增第 4 行。
+  const lines = []
+  // 兴趣优先：决定「这条值不值得我开口」——是信念，不是自审。
   const interestFirst = String(card.behaviorStyle?.interestFirst || '').trim()
-  return [
-    `1) 别收在判断上。收在情绪、问题或梗上都行，就是别给结论。${interestFirst}`,
-    '2) 第一句单独拿出来，没看过视频的人能读懂吗？',
-    `3) 红线：${rules.length ? rules.join('；') : '不碰政治地域性别饭圈；不冒充真人'}。`,
-  ].join('\n')
+  if (interestFirst) lines.push(interestFirst.replace(/[。.]$/, '') + '。')
+  // 红线：少数几条我死也不碰的线。
+  lines.push(`这几条线我死也不碰：${rules.length ? rules.join('、') : '政治地域性别饭圈；冒充真人'}。`)
+  return lines.join('\n')
 }
 
 /**
@@ -211,7 +236,6 @@ export const renderPersonaText = (blocks = {}) => [
   wrap('你是谁（按这个来）', blocks.core?.text),
   wrap('你的生活（相关时才用；要用先读正文）', blocks.lore?.text),
   wrap('你这会儿的状态', blocks.state?.text),
-  wrap('手感（看落点，别抄内容）', blocks.samples?.text),
   wrap('写之前，最后看几行', blocks.tail?.text),
 ].filter(Boolean).join('\n')
 
@@ -221,58 +245,46 @@ export const renderPersonaText = (blocks = {}) => [
  * @param {object} card
  * @param {object} ctx
  * @param {object} ctx.state  deriveState 的结果
- * @param {object|null} ctx.bank 表达库（可能为 null）
- * @param {string} ctx.roundId 本轮 id（做抽样 seed）
- * @param {number} [ctx.modeMax] 该场域字数上限（评论 100 / 回复 40）——旧口径
- * @param {object} [ctx.modes] 场域字数 `{comment,reply,dynamic}`（W1-2；给了则取代 modeMax）
  * @param {object} [ctx.budget] 生效五块预算（缺省读卡 `render.budget`，再缺省 BUDGET）
- * @param {string[]} [ctx.degrade] 降级动作（W1-5）：lore:shrink / lore:drop / samples:half / samples:drop / state:shrink / state:drop
+ * @param {string[]} [ctx.degrade] 降级动作（W1-5）：lore:shrink / lore:drop / state:shrink / state:drop
+ *        （samples:* 已无对象——演员脑不再注入样本块）
+ * @param {string} [ctx.loreDir] 见闻正文目录（给索引提示绝对路径）
+ * @param {string} [ctx.memoryText] W7-1 记忆段（人话）
+ * @param {string} [ctx.selfCorrect] W7-3 体检自纠（一句人话）
  * @returns {{text:string, blocks:object, stats:object, notes:string[], targetForm:string, used:object,
  *            budget:object, loreIndex:Array, degraded:string[]}}
  */
 export const compilePersona = (card = {}, ctx = {}) => {
   const {
-    state = {}, bank = null, roundId = 'round', modeMax = 100, modes = null,
-    budget = null, degrade = [], loreDir = 'persona/lore', memoryText = '', selfCorrect = '',
-    now = new Date(),
+    state = {}, budget = null, degrade = [],
+    loreDir = 'persona/lore', memoryText = '', selfCorrect = '',
   } = ctx
   const notes = []
-  const actions = normalizeDegrade(degrade)
+  const actions = Array.isArray(degrade) ? degradesOnly(degrade) : []
   const has = (a) => actions.includes(a)
   const effBudget = budget || resolveBudget(card)
-  // 批次 2：选择（形态 / lore 新鲜度 / canon 冷却 / 语料抽样）全部下沉到 select.js；
-  // 本函数只负责把选中结果装成五块文本，保证预览与生产共用同一份选择。
-  const sel = selectPersona(card, { state, bank, roundId, now, degrade: actions })
-  const targetForm = sel.targetForm
-  const loreEntries = sel.lore.entries
-  notes.push(...sel.notes)
+
+  // 欠账（forms/debt）仍由宿主派生并记账——但**不再注入 prompt**，也不驱动抽样本。
+  // 演员脑：模型不该知道自己「欠哪种形态」；形态分布与收尾由质量门在地面校验。
 
   // P2 见闻索引（正文按需读，这里只放索引 + 绝对路径提示）
-  const loreText = renderLoreIndex(loreEntries, { dir: loreDir, maxItems: sel.lore.maxItems })
+  const loreEntries = resolveLoreIndex(card, state)
+  const loreMax = has('lore:shrink') ? 5 : 8
+  const loreText = renderLoreIndex(loreEntries, { dir: loreDir, maxItems: loreMax })
   const loreBlock = fitBlock('lore', has('lore:drop') ? '' : loreText, effBudget)
 
-  // P4 语料样本：表达库条目 / 卡内样本都在 select.js 选好，这里只渲染。
-  let p4 = ''
-  if (sel.samples.source === 'bank') {
-    p4 = renderExpression(sel.samples.picked)
-    if (p4 && sel.samples.bad?.text) {
-      const bad = sel.samples.bad
-      p4 += `\n反例（别这样）：${bad.text}${bad.reason ? ` —— ${bad.reason}` : ''}`
-    }
-  } else if (sel.samples.source === 'card') {
-    p4 = renderSamples(sel.samples.picked, sel.samples.bad)
-  }
-
-  const stateText = buildState(state, { maxChars: modeMax, modes, shrink: has('state:shrink'), memoryText, selfCorrect })
+  const stateText = buildState(state, { shrink: has('state:shrink'), memoryText, selfCorrect })
   const blocks = {
-    core: fitBlock('core', buildCore(card, { state, canon: sel.canon }), effBudget),
+    core: fitBlock('core', buildCore(card, { state }), effBudget),
     lore: loreBlock,
     state: fitBlock('state', has('state:drop') ? '' : stateText, effBudget),
-    samples: fitBlock('samples', p4, effBudget),
-    tail: fitBlock('tail', buildTail(card, { modeMax, modes, todMaxChars: state?.timeOfDay?.maxChars ?? null }), effBudget),
+    // samples 块保留字段（预算/统计/降级契约不变），但演员脑**不再往里塞样本**：
+    // 模型靠角色语言自己说，不再照抄示例。表达库/卡内 samples 仍在，只是不进 prompt。
+    samples: fitBlock('samples', '', effBudget),
+    tail: fitBlock('tail', buildTail(card), effBudget),
   }
 
-  const text = renderPersonaText(blocks)
+  let text = renderPersonaText(blocks)
 
   const stats = summarize(blocks)
   // 整轮 prompt 的降级由宿主在拼完 prompt 后按 guardPrompt 决定（这里只报块级统计）
@@ -280,13 +292,28 @@ export const compilePersona = (card = {}, ctx = {}) => {
   if (stats.overTotal) notes.push(`人设总长 ${stats.total} > ${stats.totalMax}`)
   if (actions.length) notes.push(`人设降级：${actions.join('、')}`)
 
+  // ⭐ 冷却表的事实来源：这一轮"摆到台面上"的见闻索引 / canon / 语料条目。
+  //    宿主在轮末用 recordUsage 回写；否则 usedToday 永远判 false，「同一天不重复讲同一件事」
+  //    从未生效（recordUsage 此前只有测试调用）。
+  const used = {
+    loreIds: has('lore:drop')
+      ? []
+      // 只记**真正摆出来的那几条里**还没用过的（索引被截断时，后面的本来就没注入）
+      : loreEntries.slice(0, loreMax).filter((e) => !e.usedToday).map((e) => e.id),
+    // 只记**实际注入**的 canon（已按冷却表过滤），否则今天讲过的会被重复记一遍
+    canonKeys: pickCanon(card, state).map((c) => c.when),
+    // 演员脑不再往 prompt 塞表达库样本 ⇒ 冷却表没有「本轮用了哪些例句」可记
+    expressionIds: [],
+  }
+
   return {
-    text, blocks, stats, notes, targetForm,
-    // ⭐ 冷却表的事实来源：这一轮"摆到台面上"的见闻索引 / canon / 语料条目。
-    //    宿主在轮末用 recordUsage 回写；否则 usedToday 永远判 false。
-    used: sel.used,
+    text, blocks, stats, notes, targetForm: '', used,
     budget: effBudget,
-    loreIndex: loreEntries,       // 诊断用：本轮按冷却过滤后的索引快照
+    loreIndex: loreEntries,       // W1-0 c3Hints 用：W6 生成期命中见闻正文的索引
     degraded: actions,            // W1-5：实际执行的降级动作（供 W2-1 写 persona-inject.degraded）
   }
 }
+
+/** 只保留已知降级动作（未知项忽略，避免脏输入把编译搞坏）。 */
+const KNOWN_DEGRADE = ['lore:shrink', 'lore:drop', 'samples:half', 'samples:drop', 'state:shrink', 'state:drop']
+const degradesOnly = (list) => list.map((x) => String(x)).filter((x) => KNOWN_DEGRADE.includes(x))

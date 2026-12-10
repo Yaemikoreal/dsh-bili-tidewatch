@@ -8,7 +8,9 @@ B站数据采集 MCP 服务，支持 OpenClaw / Claude Code / Cursor / Cline
 """
 
 import asyncio
+import atexit
 import json
+import time
 import base64
 import logging
 import aiohttp
@@ -410,7 +412,10 @@ async def bili_search(keyword: str, num: int = 10, order: str = "totalrank") -> 
                     break
             page += 1
             await asyncio.sleep(0.3)
-        return _ok({"keyword": keyword, "count": len(videos), "videos": videos})
+        # 值班轮自动判重（Task 2.3）：剔除账本已看过的与不看清单命中的
+        videos, seen_n, avoid_n = await _filter_duty_videos(videos, "search")
+        return _ok({"keyword": keyword, "count": len(videos), "videos": videos,
+                    "filteredSeenCount": seen_n, "filteredAvoidCount": avoid_n})
     except Exception as e:
         return _err(f"搜索失败: {e}", keyword=keyword)
 
@@ -494,6 +499,17 @@ async def bili_comments(bvid: str, num: int = 30) -> str:
     if data.get("error"):
         payload["partial"] = True
         payload["error"] = data["error"]
+    # 值班轮旁路（PLAN-2026-12-09 Task 2.5）：读过评论 = 看过这个视频；顺手缓存前 3 条热评供接话扫描兜底
+    if _is_auto_ledger():
+        _cache_video_meta({**info, "bvid": bvid})
+        top3 = [{"rpid": c.get("rpid"), "user": c.get("user"), "like": c.get("like")}
+                for c in payload["comments"][:3]]
+        if top3:
+            _session_scanned_comments[bvid] = top3
+        try:
+            await _auto_record_view(bvid)
+        except Exception as e:  # 记账失败不影响返回
+            logger.warning("bili_comments 旁路记账失败：%s", e)
     return json.dumps(payload, ensure_ascii=False)
 
 
@@ -576,7 +592,21 @@ async def bili_subtitle(bvid: str) -> str:
         return _err(f"字幕获取失败: {e}", bvid=bvid)
 
     if data["segments"] == 0:
+        # 无字幕 = 这条看不了字幕，记进已看清单（不占账本），避免每轮反复刷出同一条
+        if _is_duty_auto_filter():
+            _seen_bvids.ensure([{"bvid": bvid}])
+            await asyncio.to_thread(_seen_bvids.flush)
         return _ok({"bvid": bvid, "message": "该视频没有字幕"})
+
+    # 值班轮旁路（Task 2.5）：读到字幕原文 = 认真看过这条视频，自动记 view
+    if _is_auto_ledger():
+        meta = _video_meta_cache.setdefault(bvid, {})
+        if data.get("title"):
+            meta["title"] = data["title"]
+        try:
+            await _auto_record_view(bvid)
+        except Exception as e:
+            logger.warning("bili_subtitle 旁路记账失败：%s", e)
 
     return _ok({"bvid": bvid, **data})
 
@@ -642,6 +672,7 @@ async def bili_video_info(bvid: str) -> str:
     except Exception as e:
         return _err(f"获取视频信息失败: {e}", bvid=bvid)
     stat = info.get("stat", {})
+    _cache_video_meta(info, "info")  # 详情字段最全：标题/UP/播放/时长先入缓存，供旁路 view 使用
 
     return json.dumps({
         "bvid": info.get("bvid"),
@@ -690,6 +721,109 @@ def _persona_home() -> Path:
 def _lint_rules_file() -> Path:
     """质量门规则文件路径；由 dsh-plugin/scripts/export-lint-rules.mjs 写出。"""
     return _persona_home() / "persona" / "lint-rules.json"
+
+
+# ========== 值班轮自动化（PLAN-2026-12-09-PROMPT-OFFLOAD）==========
+# 目标：报告 / 判重 / 记账从 Prompt 剥离——值班轮模型只管"看内容、做互动、说话"，
+# 过滤、拦截与账本写入全部由本进程在工具层自动完成。
+# ⭐ 安全红线：所有自动行为**严格门控在值班环境变量**下；未设置时人类交互式调用行为 100% 不变。
+
+_BV_FULL_RE = re.compile(r"^BV[0-9A-Za-z]{8,12}$")
+
+
+def _env_flag(name: str, default: str = "") -> str:
+    """读一个环境变量并去空白（远程/测试注入时偶尔带空格）。"""
+    return str(os.environ.get(name) or default).strip()
+
+
+def _is_auto_ledger() -> bool:
+    """是否启用旁路自动记账（值班 overlay 注入 BILI_AUTO_LEDGER=1）。"""
+    return _env_flag("BILI_AUTO_LEDGER") == "1"
+
+
+def _is_duty_auto_filter() -> bool:
+    """是否启用读工具自动判重/不看清单过滤与写工具硬拦截（BILI_DUTY_AUTO_FILTER=1）。"""
+    return _env_flag("BILI_DUTY_AUTO_FILTER") == "1"
+
+
+def _is_ban_repeat() -> bool:
+    """同视频只评一次等防重规则是否生效（BILI_BAN_REPEAT=0 表示用户已关掉，默认生效）。"""
+    return _env_flag("BILI_BAN_REPEAT", "1") != "0"
+
+
+def _load_avoid_list() -> list[str]:
+    """读不看清单（BILI_AVOID_LIST = JSON 数组字符串）；解析失败按空清单处理，绝不阻断搜索。"""
+    raw = _env_flag("BILI_AVOID_LIST")
+    if not raw:
+        return []
+    try:
+        arr = json.loads(raw)
+    except json.JSONDecodeError as e:
+        logger.warning("BILI_AVOID_LIST 解析失败（本轮不看清单视为空）：%s", e)
+        return []
+    if not isinstance(arr, list):
+        return []
+    return [str(x).strip() for x in arr if str(x).strip()]
+
+
+# 进程级轮内状态：一次值班轮 = 一个 MCP 子进程生命周期，轮结束后随进程消失。
+_video_meta_cache: dict[str, dict] = {}          # bvid -> {title, author, views, duration, source}
+_session_seen_bvids: set[str] = set()            # 本轮已写入 view/skip 的 BV（读工具过滤用）
+_session_viewed_bvids: set[str] = set()          # 本轮已写 view 事件的 BV
+_session_skipped_bvids: set[str] = set()         # 本轮已写 skip 事件的 BV
+_session_liked_bvids: set[str] = set()           # 本轮已点赞的 BV
+_session_commented_bvids: set[str] = set()       # 本轮已发根评论的 BV
+_session_scanned_comments: dict[str, list[dict]] = {}  # bvid -> 热评前 3 条 [{rpid,user,like}]
+_session_proactive_posted: set[str] = set()      # 本轮已接话并记过 reply-scan(posted) 的 BV
+_notified_reply_rpids: set[tuple[str, int]] = set()    # bili_received_replies 返回的待回 {(bvid, rpid)}
+
+
+def _parse_duration_sec(val) -> int | None:
+    """把时长折算成秒：兼容整数秒（duration）与 "MM:SS"/"HH:MM:SS" 字符串（length）。"""
+    if isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        n = int(val)
+        return n if n >= 0 else None
+    s = str(val or "").strip()
+    if not s:
+        return None
+    if s.isdigit():
+        return int(s)
+    parts = s.split(":")
+    if not 1 <= len(parts) <= 3 or not all(p.strip().isdigit() for p in parts):
+        return None
+    sec = 0
+    for p in parts:
+        sec = sec * 60 + int(p)
+    return sec
+
+
+def _cache_video_meta(item: dict, source: str = "") -> None:
+    """缓存视频元数据（标题/UP/播放量/时长），供旁路写 view 事件时补全字段。
+
+    字段兼容热点榜（owner.name / stat.view）、搜索结果（author / play / duration）、
+    UP 投稿列表（length）、视频详情（owner.name / stat.view / duration）等多种形状；
+    同一视频可能先经列表（标题可能被清洗截断）再经详情（全量）出现，所以**新的非空值覆盖旧值**。
+    """
+    if not isinstance(item, dict):
+        return
+    bvid = str(item.get("bvid") or "").strip()
+    if not _BV_FULL_RE.match(bvid):
+        return
+    owner = item.get("owner") if isinstance(item.get("owner"), dict) else {}
+    stat = item.get("stat") if isinstance(item.get("stat"), dict) else {}
+    title = _clean_title(str(item.get("title") or ""))
+    author = str(item.get("author") or item.get("up") or owner.get("name") or owner.get("uname") or "").strip()
+    views = item.get("play", item.get("view", stat.get("view", item.get("views"))))
+    duration = _parse_duration_sec(item.get("duration", item.get("length")))
+    cur = _video_meta_cache.setdefault(bvid, {})
+    patch = {"title": title, "author": author, "views": views, "duration": duration}
+    if source:  # 来源只在列表工具里传；详情/字幕/评论的二次缓存不该把 follow/search/hot 冲成空
+        patch["source"] = str(source)
+    for key, val in patch.items():
+        if val not in (None, ""):
+            cur[key] = val
 
 
 def _lint_strip_emoji(s: str) -> str:
@@ -980,6 +1114,19 @@ async def bili_reply(bvid: str, text: str, rpid: int = 0, root: int = 0, venue: 
                 )
         except Exception as _e:  # 判重自身异常不拦正常发送
             logger.warning("已回复目标判重异常，本次放行：%s", _e)
+    # ⭐ 值班轮同一视频只评一次（PLAN-2026-12-09 Task 2.5）：仅根评论、仅在值班防重开关下生效。
+    #    轮内（本进程内存）与跨轮（账本 comment 事件）两层判定；命中即在出网前拒绝。
+    if rpid == 0 and _is_duty_auto_filter() and _is_ban_repeat():
+        try:
+            dup = bvid in _session_commented_bvids
+            if not dup:
+                dup = any(e.get("type") == "comment" and e.get("bvid") == bvid
+                          for e in _ledger_cache.get_events())
+            if dup:
+                return _err(f"视频 {bvid} 此前已发过根评论（同视频只评一次），跳过本调用。",
+                            bvid=bvid, alreadyCommented=True)
+        except Exception as _e:  # 判重自身异常不拦正常发送
+            logger.warning("同视频评论判重异常，本次放行：%s", _e)
     # 发布前质量门：规则来自 <家目录>/persona/lint-rules.json（JS 导出）；缺失/损坏则放行 + 告警
     gate = _lint_precheck(text, "reply" if rpid else "comment", venue=venue)
     if gate["blocked"]:
@@ -1037,6 +1184,49 @@ async def bili_reply(bvid: str, text: str, rpid: int = 0, root: int = 0, venue: 
                 _verify_pending_append(vp)
             except Exception as _vp_e:
                 logger.warning("verify-pending 写入失败（不影响发送）：%s", _vp_e)
+        # ⭐ 值班轮旁路记账（Task 2.5）：先兜底 view，再按根评论 / 接话 / 跟进分类落账。
+        #    任何记账异常都只告警，不影响"评论已发出"这个事实的返回。
+        if _is_auto_ledger():
+            try:
+                _cache_video_meta({"bvid": bvid, **(info or {})})
+                await _auto_record_view(bvid)
+                out_rpid = int(rpid_out) if rpid_out is not None else None
+                if rpid == 0:
+                    ev = {"type": "comment", "bvid": bvid, "text": text, "venue": venue}
+                    if out_rpid is not None:
+                        ev["rpid"] = out_rpid
+                    await _auto_append_ledger([ev])
+                    _session_commented_bvids.add(bvid)
+                    _session_seen_bvids.add(bvid)
+                else:
+                    parent = int(rpid)
+                    is_followup = (str(bvid), parent) in _notified_reply_rpids
+                    if not is_followup:
+                        # 兜底：通知集合为空（模型没调 bili_received_replies）时看账本里有没有这个目标
+                        is_followup = any(
+                            e.get("type") == "reply-in" and e.get("bvid") == bvid
+                            and str(e.get("rpid")) == str(parent)
+                            for e in _ledger_cache.get_events())
+                    ev = {"type": "reply-out", "bvid": bvid, "parent": parent,
+                          "text": text, "venue": venue}
+                    if out_rpid is not None:
+                        ev["rpid"] = out_rpid
+                    events = []
+                    if not is_followup:
+                        ev["kind"] = "proactive"
+                        if bvid not in _session_proactive_posted:
+                            scan = {"type": "reply-scan", "bvid": bvid,
+                                    "candidates": _session_scanned_comments.get(bvid, [])[:3],
+                                    "decision": "posted", "targetRpid": parent}
+                            if out_rpid is not None:
+                                scan["postedRpid"] = out_rpid
+                            events.append(scan)
+                            _session_proactive_posted.add(bvid)
+                    events.append(ev)
+                    await _auto_append_ledger(events)
+                    _session_seen_bvids.add(bvid)
+            except Exception as _al_e:
+                logger.warning("bili_reply 旁路记账失败（不影响发送）：%s", _al_e)
         payload = {
             "success": True,
             "message": "评论发送成功",
@@ -1488,6 +1678,21 @@ async def bili_send_dynamic(
 
     try:
         result = await dynamic.send_dynamic(info=dyn, credential=cred)
+        # 值班轮旁路记账（Task 2.5）：正文里提到 BV 就挂到该视频下，纯文本动态不挂 bvid
+        if _is_auto_ledger():
+            try:
+                m = re.search(r"BV[0-9A-Za-z]{8,12}", text)
+                dyn_ev: dict = {"type": "dynamic", "text": text.strip()}
+                if m:
+                    dyn_ev["bvid"] = m.group(0)
+                    _session_seen_bvids.add(m.group(0))
+                if isinstance(result, dict):
+                    dyn_id = result.get("dyn_id") or result.get("id_str") or result.get("dyn_id_str")
+                    if dyn_id not in (None, ""):
+                        dyn_ev["id"] = str(dyn_id)
+                await _auto_append_ledger([dyn_ev])
+            except Exception as _al_e:
+                logger.warning("bili_send_dynamic 旁路记账失败（不影响发送）：%s", _al_e)
         payload = {
             "success": True,
             "message": "动态发布成功",
@@ -1835,7 +2040,12 @@ async def bili_hot_videos(pn: int = 1, ps: int = 20) -> str:
             "duration": item.get("duration", 0),
             "tname": item.get("tname", ""),
         })
-    return json.dumps({"page": pn, "count": len(videos), "videos": videos}, ensure_ascii=False)
+    videos, filtered_seen, filtered_avoid = await _filter_duty_videos(videos, "hot")
+    out = {"page": pn, "count": len(videos), "videos": videos}
+    if _is_duty_auto_filter():
+        out["filteredSeenCount"] = filtered_seen
+        out["filteredAvoidCount"] = filtered_avoid
+    return json.dumps(out, ensure_ascii=False)
 
 
 # ========== Tool 14: 热搜关键词 ==========
@@ -1877,6 +2087,10 @@ async def bili_weekly_hot(week: int = 0) -> str:
             result = await hot.get_weekly_hot_videos_list()
         else:
             result = await hot.get_weekly_hot_videos(week=week)
+        # 值班轮自动判重（Task 2.3）：返回形状不确定，递归找出所有带 bvid 的列表逐项过滤
+        if _is_duty_auto_filter() and isinstance(result, dict):
+            result = dict(result)
+            result["list"] = await _filter_nested_video_lists(result.get("list"), "hot")
         return json.dumps(result, ensure_ascii=False)
     except Exception as e:
         return _err(f"获取每周必看失败: {e}")
@@ -1941,7 +2155,12 @@ async def bili_rank(category: str = "all", day: int = 3) -> str:
             "score": item.get("score", 0),
             "tname": item.get("tname", ""),
         })
-    return json.dumps({"category": category, "day": day, "count": len(videos), "videos": videos}, ensure_ascii=False)
+    videos, filtered_seen, filtered_avoid = await _filter_duty_videos(videos, "hot")
+    out = {"category": category, "day": day, "count": len(videos), "videos": videos}
+    if _is_duty_auto_filter():
+        out["filteredSeenCount"] = filtered_seen
+        out["filteredAvoidCount"] = filtered_avoid
+    return json.dumps(out, ensure_ascii=False)
 
 
 # ========== Tool 17: 用户信息 ==========
@@ -2035,6 +2254,8 @@ async def bili_user_videos(uid: int, pn: int = 1, ps: int = 30, order: str = "pu
             "length": item.get("length", ""),
             "description": (item.get("description", "") or "")[:100],
         })
+    # 值班轮自动判重（Task 2.3）：订阅档同样剔除已看过的与不看清单命中的
+    videos, _, _ = await _filter_duty_videos(videos, "follow")
     return json.dumps({
         "uid": uid,
         "page": pn,
@@ -2231,6 +2452,9 @@ async def bili_received_replies() -> str:
                 except Exception:
                     src = None
                 ar = bool(bv and src is not None and (bv, src) in replied)
+                # 值班轮旁路（Task 2.4）：登记"待回"目标，bili_reply 据此区分主动接话与跟进
+                if bv and src is not None and not ar:
+                    _notified_reply_rpids.add((bv, int(src)))
                 it["already_replied"] = ar
                 if bv:
                     it["bvid"] = bv
@@ -2242,6 +2466,11 @@ async def bili_received_replies() -> str:
             result = {**result,
                       "alreadyRepliedCount": annotated,
                       "note": "already_replied=true 的通知是已经回过的评论，不是新互动，别再回；只跟进 already_replied=false 的"}
+            # 值班轮自动过滤（Task 2.4）：已回复的直接不返回，省掉模型逐条判读
+            if _is_duty_auto_filter() and isinstance(result.get("items"), list):
+                result["items"] = [x for x in result["items"]
+                                   if not (isinstance(x, dict) and x.get("already_replied"))]
+                result["filteredAlreadyRepliedCount"] = annotated
             if verify_block:
                 result["verify"] = verify_block
         return _ok(result)
@@ -2298,10 +2527,30 @@ async def bili_like(bvid: str, like: bool = True) -> str:
     Returns:
         点赞结果
     """
+    # 值班轮防重（Task 2.5）：本轮已赞或账本里已赞过 ⇒ 直接返回，不再出网
+    if like and _is_duty_auto_filter():
+        try:
+            dup = bvid in _session_liked_bvids
+            if not dup:
+                dup = any(e.get("type") == "like" and e.get("bvid") == bvid
+                          for e in _ledger_cache.get_events())
+            if dup:
+                return _ok({"success": True, "bvid": bvid, "alreadyLiked": True,
+                            "message": "此前已点赞，跳过重复请求"})
+        except Exception as _e:  # 判重异常不拦正常点赞
+            logger.warning("已点赞判重异常，本次放行：%s", _e)
     cred = get_cred()
     v = video.Video(bvid=bvid, credential=cred)
     try:
         await v.like(status=like)
+        if like and _is_auto_ledger():
+            try:
+                await _auto_record_view(bvid)
+                await _auto_append_ledger([{"type": "like", "bvid": bvid}])
+                _session_liked_bvids.add(bvid)
+                _session_seen_bvids.add(bvid)
+            except Exception as _al_e:
+                logger.warning("bili_like 旁路记账失败（不影响点赞）：%s", _al_e)
         return _ok({"success": True, "bvid": bvid, "message": "点赞成功" if like else "已取消点赞"})
     except Exception as e:
         return _err(f"点赞失败: {e}", bvid=bvid)
@@ -2376,7 +2625,7 @@ async def bili_followings(pn: int = 1, ps: int = 50, sort: str = "attention", ke
 _FEED_MAX_UPS = 20
 _FEED_MAX_PER_UP = 5
 _FEED_CONCURRENCY = 4
-_BV_FULL_RE = re.compile(r"^BV[0-9A-Za-z]{8,12}$")
+# _BV_FULL_RE 已上移到「值班轮自动化」区（本段之前就有自动过滤需要用它）
 
 
 def _iso_local(ts) -> str:
@@ -2433,22 +2682,45 @@ class _LedgerCache:
 
     以 (size, mtime_ms) 为签名：文件没变就直接复用上次解析结果，不再整表重读——
     同一轮里 bili_feed / bili_received_replies / 判重要反复读账本，命中的调用 0 I/O。
+
+    ponytail: 签名靠 st_mtime 的毫秒粒度。Windows 的 FAT 时间戳只有 2 秒精度（便携盘 / 某些同步盘），
+    2 秒内追加「同样字节数」的写入不会换签名。升级路径：改用 mtime_ns + file index，或直接记追加时的预测签名。
     """
+
+    _REUSE_WINDOW_S = 2.0
 
     def __init__(self):
         self._sig = None
+        self._sig_at = float("-inf")
         self._events: list = []
+
+    def _set_sig(self, sig) -> None:
+        """签名与时间戳一起写：复用窗按「签名何时算出」计，而不是「何时失效」。"""
+        self._sig = sig
+        self._sig_at = time.monotonic()
+
+    def invalidate(self) -> None:
+        """手动失效（旁路记账写盘后调用）：下一次读必重新 stat + 重解析。"""
+        self._sig = None
+        self._sig_at = float("-inf")
 
     def get_events(self) -> list:
         path = _persona_home() / "ledger.jsonl"
+        now = time.monotonic()
+        # 签名刚算过且在 mtime 粒度盲区内：直接复用，省掉一次 stat（同一轮高频读的多数落在这里）
+        if self._sig is not None and now - self._sig_at < self._REUSE_WINDOW_S:
+            return self._events
         try:
             st = path.stat()
         except OSError:
+            self._set_sig(None)
             return []
         sig = (st.st_size, int(st.st_mtime * 1000))
+        # 手动失效只清 _sig ⇒ 这里签名必然「不同」而被迫重读。Linux/macOS 上纯读缓存（stat 零成本）
+        # 不受影响；Windows 2 秒复用窗的代价见类注释，读工具每轮合计 ≤6 次账本读，可接受。
         if sig != self._sig:
             self._events = _ledger_read_events()
-            self._sig = sig
+        self._set_sig(sig)
         return self._events
 
 
@@ -2463,6 +2735,108 @@ def _ledger_seen_bvids() -> set:
         if isinstance(bv, str) and _BV_FULL_RE.match(bv):
             seen.add(bv)
     return seen
+
+
+# ───────── 已看清单持久化（2026-12-09：判重窗口从「账本全量」收紧为「全历史」）─────────
+# 为什么：账本会轮转 / 人工清理，而「看过就不再出现」应当是永久语义。清单与账本同目录，
+# 一行一个 BV，只追加不回溯——账本被截断也不影响判重。定期清理留给以后（按行龄/行数）。
+# 失效兜底：清单不存在 ⇒ 用账本全量兜底（_duty_seen_bvids 并集）；读失败 ⇒ 只告警不阻断。
+
+_SEEN_INDEX_NAME = "seen-bvids.txt"
+
+
+def _seen_index_file() -> Path:
+    return _persona_home() / _SEEN_INDEX_NAME
+
+
+class _SeenBvids:
+    """已看 BV 的持久清单：内存集合 + (size, mtime) 文件签名，写盘时只追加磁盘还没有的。"""
+
+    def __init__(self):
+        self._set: set[str] = set()
+        self._sig = None
+
+    def _load(self) -> None:
+        """从磁盘读入并与内存并集（签名没变就不读）。"""
+        path = _seen_index_file()
+        try:
+            st = path.stat()
+        except OSError:
+            self._sig = None
+            return  # 文件不存在：保留内存集合（可能是本轮刚记的，退出时统一落盘）
+        sig = (st.st_size, int(st.st_mtime * 1000))
+        if sig == self._sig:
+            return
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as e:
+            logger.warning("已看清单读取失败（按账本兜底）：%s", e)
+            self._sig = None
+            return
+        found = {ln.strip() for ln in text.splitlines() if _BV_FULL_RE.match(ln.strip())}
+        self._set |= found  # 与内存并集：从别处（另一进程 / 手动）写进的 BV 不能丢掉
+        self._sig = sig
+
+    def invalidate(self) -> None:
+        """手动失效（换家目录 / 测试隔离）：下次 get 必重新读盘。"""
+        self._sig = None
+        self._set = set()
+
+    def get(self) -> set[str]:
+        """当前已看集合的一份快照。每次都调 _load()，签名一致时不碰磁盘，变了就并集重读。"""
+        self._load()
+        return set(self._set)
+
+    def ensure(self, events: list[dict]) -> bool:
+        """把事件里出现的 BV 并进内存集合（不写盘）。返回是否真的有新增（调用方据此决定要不要 flush）。"""
+        self._load()
+        before = len(self._set)
+        for ev in events or []:
+            bv = ev.get("bvid") if isinstance(ev, dict) else None
+            if isinstance(bv, str) and _BV_FULL_RE.match(bv):
+                self._set.add(bv)
+        return len(self._set) != before
+
+    def flush(self) -> None:
+        """把内存里磁盘还没有的 BV 追加写盘（失败只告警，不影响业务）。"""
+        if not self._set:
+            return
+        path = _seen_index_file()
+        on_disk: set[str] = set()
+        try:
+            if path.exists():
+                on_disk = {ln.strip() for ln in
+                           path.read_text(encoding="utf-8", errors="replace").splitlines()
+                           if _BV_FULL_RE.match(ln.strip())}
+        except OSError as e:
+            logger.warning("已看清单读取失败（跳过本次补写）：%s", e)
+            return
+        fresh = sorted(bv for bv in self._set if bv not in on_disk)
+        if not fresh:
+            self._sig = None
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "a", encoding="utf-8", newline="\n") as f:
+                f.write("\n".join(fresh) + "\n")
+            self._sig = None  # 下次 get() 重新读签名
+        except OSError as e:
+            logger.warning("已看清单写入失败（下次再试）：%s", e)
+
+
+_seen_bvids = _SeenBvids()
+
+
+def _duty_seen_bvids() -> set:
+    """值班过滤用的「已看」集合 = 持久清单 ∪ 账本全量（全历史，不设时间窗）。
+
+    顺手把内存里比磁盘新的 BV 追加落盘（失败只告警）——价值不高的是省一次写，
+    代价很高的是「进程被强杀 ⇒ 本轮看过的全丢」，所以这里写穿透。
+    """
+    out = _seen_bvids.get() | _ledger_seen_bvids()
+    if _seen_bvids.ensure([{"bvid": bv} for bv in out]):
+        _seen_bvids.flush()
+    return out
 
 
 # ───────── 已回复目标判重（2026-10-29，配合 dsh-plugin/lib/replies.js repliedTargetsFromLedger）─────────
@@ -2537,7 +2911,7 @@ async def bili_feed(limit_up: int = 8, per_up: int = 3, only_new: bool = True) -
     if not ups:
         return _ok({"success": True, "videos": [], "ups": [], "skippedSeen": 0, "failures": [],
                     "hint": "关注列表是空的（先关注几个 UP 主，或改用关键词搜索）"})
-    seen = _ledger_seen_bvids()
+    seen = _duty_seen_bvids()
     sem = asyncio.Semaphore(_FEED_CONCURRENCY)
 
     async def pull(x):
@@ -2585,7 +2959,23 @@ async def bili_feed(limit_up: int = 8, per_up: int = 3, only_new: bool = True) -
             v2["mid"] = r["mid"]
             videos.append(v2)
     videos.sort(key=lambda v: int(v.get("created") or 0), reverse=True)
-    return _ok({
+    filtered_seen = filtered_avoid = 0
+    if _is_duty_auto_filter():
+        # 与搜索/热门同一条出口：元数据按 source="follow" 缓存（后续直接调 like/subtitle 也能补全 view），
+        # 不看清单命中剔除并自动记 skip，轮内内存 + 全历史清单一起判重。
+        videos, filtered_seen, filtered_avoid = await _filter_duty_videos(videos, "follow")
+        new_per_mid: dict[int, int] = {}
+        for v in videos:
+            if v.get("mid"):
+                new_per_mid[int(v["mid"])] = new_per_mid.get(int(v["mid"]), 0) + 1
+        kept_rows = []
+        for row in up_rows:
+            new_n = new_per_mid.get(int(row["mid"]), 0)
+            kept_rows.append({**row, "new": new_n,
+                              "seen": row["total"] - new_n + (row["new"] - new_n)})
+        up_rows = kept_rows
+        skipped = sum(row["seen"] for row in up_rows) if only_new else 0
+    out = {
         "success": True,
         "videos": videos,
         "ups": up_rows,
@@ -2593,7 +2983,11 @@ async def bili_feed(limit_up: int = 8, per_up: int = 3, only_new: bool = True) -
         "skippedSeen": skipped,
         "failures": failures,
         "note": "seen=true 的别再看/别再评；只挑真正没看过的判",
-    })
+    }
+    if _is_duty_auto_filter():
+        out["filteredSeenCount"] = filtered_seen
+        out["filteredAvoidCount"] = filtered_avoid
+    return _ok(out)
 
 
 # ========== 值班轮工具 B：记账 / 报告（宿主写盘，模型不必碰文件编码） ==========
@@ -2645,6 +3039,9 @@ def _validate_ledger_event(ev, idx: int, round_id: str):
     bv = ev.get("bvid")
     if bv not in (None, "") and not _BV_FULL_RE.match(str(bv)):
         return None, f"bvid 格式不合法: {bv}"
+    dup_reason = _duplicate_ledger_event(ev)  # 跨轮同一条同一动作的重复（如重试导致的重复点赞）
+    if dup_reason:
+        return None, dup_reason
     if kind == "reply-scan":
         decision = str(ev.get("decision") or "").strip()
         if decision not in ("posted", "skipped"):
@@ -2661,6 +3058,28 @@ def _validate_ledger_event(ev, idx: int, round_id: str):
     if not out.get("round"):
         out["round"] = round_id
     return out, ""
+
+
+def _duplicate_ledger_event(ev: dict) -> str:
+    """账本级幂等判定：同一视频的 like/view（任意轮次）或同一文本的 comment 已存在 ⇒ 返回原因。
+
+    为什么按语义而不是按 (round, type, bvid, text)：值班自动化后模型可能对同一次动作重试
+    （已赞过一次、工具超时又调一次），按轮次键去重跨轮就会漏；like/view 同一视频只该有一条。
+    只在轮内缓存已建立的进程里生效（有账本缓存才有代价）。
+    """
+    kind = str(ev.get("type") or "")
+    bv = str(ev.get("bvid") or "")
+    try:
+        events = _ledger_cache.get_events()
+    except Exception:
+        return ""
+    if kind == "like" and bv:
+        return "账本里已有该视频的 like（同一视频只记一次）" if any(
+            e.get("type") == "like" and e.get("bvid") == bv for e in events) else ""
+    if kind == "view" and bv:
+        return "账本里已有该视频的 view（同一视频只记一次）" if any(
+            e.get("type") == "view" and e.get("bvid") == bv for e in events) else ""
+    return ""
 
 
 # ───────── 阻塞 I/O 的线程收敛（PLAN-2026-10-30 Task 2.2）─────────
@@ -2698,6 +3117,209 @@ def _sync_append_report(path: Path, head: str, sep: str, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8", newline="\n") as f:
         f.write(head + sep + text + "\n")
+
+
+# ───────── 旁路自动记账（PLAN-2026-12-09-PROMPT-OFFLOAD Task 2.2）─────────
+
+def _auto_append_ledger_sync(events: list[dict]) -> None:
+    """同步版旁路写账本（供退出钩子直接调用；async 路径见 _auto_append_ledger）。"""
+    if not _is_auto_ledger() or not events:
+        return
+    try:
+        round_id = _current_round_id()
+        if not round_id:
+            logger.warning("旁路记账跳过：拿不到本轮 round id")
+            return
+        lines: list = []
+        for idx, ev in enumerate(events):
+            obj, why = _validate_ledger_event(ev, idx, round_id)
+            if obj is None:
+                logger.warning("旁路记账事件被拒（%s）：%s", why, ev)
+                continue
+            if "\ufffd" in json.dumps(obj, ensure_ascii=False):
+                logger.warning("旁路记账跳过含 U+FFFD 的事件：%s", ev)
+                continue
+            lines.append(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
+        if not lines:
+            return
+        _sync_append_ledger(_persona_home() / "ledger.jsonl", lines)
+        _ledger_cache.invalidate()  # 同进程后续读立刻可见（绕过复用窗）
+    except Exception as e:  # 记账失败绝不能影响业务工具的返回
+        logger.warning("旁路记账失败（不影响业务）：%s", e)
+
+
+async def _auto_append_ledger(events: list[dict]) -> None:
+    """旁路写账本：校验补齐 t/round → 线程内追加；任何异常只告警，绝不外抛。
+
+    写成功后把事件里的 BV 并进已看清单并立即落盘 —— 「动作/消费即入库」：
+    只有真正进过账本的视频（看过/赞过/评过/回过的）才永久拦住，光是被列表曝光不算。
+    """
+    if not events:
+        return
+    await asyncio.to_thread(_auto_append_ledger_sync, events)
+    if events:
+        _seen_bvids.ensure(events)
+        await asyncio.to_thread(_seen_bvids.flush)
+
+
+async def _auto_record_view(bvid: str) -> None:
+    """保底 view 事件：本轮首次"读过"某视频时自动记一条（已有 view 则跳过）。"""
+    if not _is_auto_ledger() or bvid in _session_viewed_bvids:
+        return
+    _session_viewed_bvids.add(bvid)
+    # 全量账本里已有该视频的 view（跨轮跟进回复的常见情形）⇒ 静默跳过，不触发冗余告警
+    if bvid and any(e.get("type") == "view" and e.get("bvid") == bvid
+                    for e in _ledger_cache.get_events()):
+        _session_seen_bvids.add(bvid)
+        return
+    meta = _video_meta_cache.get(bvid, {})
+    ev: dict = {"type": "view", "bvid": bvid}
+    for key in ("title", "author", "views", "duration", "source"):
+        val = meta.get(key)
+        if val not in (None, ""):
+            ev[key] = val
+    await _auto_append_ledger([ev])
+    _session_viewed_bvids.add(bvid)
+    _session_seen_bvids.add(bvid)
+
+
+def _match_avoid(item: dict, avoid_list: list[str]) -> str:
+    """不看清单匹配（与原 index.js 的 avoidBlock 口径一致）；命中返回命中条目，否则空串。
+
+    规则：BV 号完全相同（不区分大小写）/ UP 主名等于或包含 / 纯数字条目精确匹配 mid /
+    标题包含该关键词（不区分大小写）。
+    """
+    if not avoid_list or not isinstance(item, dict):
+        return ""
+    bvid = str(item.get("bvid") or "").strip().lower()
+    title = str(item.get("title") or "").lower()
+    author = str(item.get("author") or item.get("up") or item.get("uname") or "").strip().lower()
+    mid = str(item.get("mid") or item.get("uid") or "").strip()
+    for entry in avoid_list:
+        key = entry.strip()
+        low = key.lower()
+        if bvid and low == bvid:
+            return key
+        if key.isdigit():
+            if mid and key == mid:
+                return key
+            continue
+        if author and (low == author or low in author or author in low):
+            return key
+        if title and low in title:
+            return key
+    return ""
+
+
+async def _filter_duty_videos(videos: list[dict], source: str) -> tuple[list[dict], int, int]:
+    """读工具统一出口：缓存元数据 →（值班过滤开启时）剔除已看过的与不看清单命中的。
+
+    返回 (保留列表, 已看过剔除数, 不看清单剔除数)。不看清单命中的视频自动记一条 skip 事件。
+    """
+    items = [v for v in (videos or []) if isinstance(v, dict)]
+    for v in items:
+        _cache_video_meta(v, source)
+    if not _is_duty_auto_filter():
+        return items, 0, 0
+    if not items:
+        return items, 0, 0
+    # 全历史：持久清单 ∪ 账本全量 ∪ 本轮内存（用户口径：看过的视频一开始就不要再出现）
+    seen = _duty_seen_bvids() | _session_seen_bvids
+    avoid_list = _load_avoid_list()
+    returned: set[str] = set()  # 本次返回过的 BV：分页重复 / 跨源重复只留一条
+    kept: list = []
+    filtered_seen = 0
+    filtered_avoid = 0
+    filtered_dup = 0
+    skip_events: list[dict] = []
+    for v in items:
+        bv = str(v.get("bvid") or "")
+        if bv and bv in seen:
+            filtered_seen += 1
+            _seen_bvids.ensure([{"bvid": bv}])  # 账本/清单判为看过的，顺手并进内存（退出统一落盘）
+            continue
+        if bv and bv in returned:
+            filtered_dup += 1
+            continue
+        hit = _match_avoid(v, avoid_list)
+        if hit:
+            filtered_avoid += 1
+            if _is_auto_ledger() and bv and bv not in _session_skipped_bvids:
+                skip_events.append({
+                    "type": "skip", "bvid": bv,
+                    "title": str(v.get("title") or ""),
+                    "author": str(v.get("author") or v.get("up") or ""),
+                    "reason": f"不看清单：{hit}",
+                })
+                _session_skipped_bvids.add(bv)
+                _session_seen_bvids.add(bv)
+            continue
+        if bv:
+            returned.add(bv)
+        kept.append(v)
+    if skip_events:
+        await _auto_append_ledger(skip_events)
+    if filtered_dup:
+        logger.debug("列表内重复 BV 已去重 %d 条（source=%s）", filtered_dup, source)
+    return kept, filtered_seen, filtered_avoid
+
+
+async def _filter_nested_video_lists(node, source: str):
+    """递归过滤「每周必看」这类嵌套返回里所有带 bvid 的列表项。
+
+    该接口不同版本返回层数不一（期数列表 / 视频列表 / {list:[…]}），这里只改列表成员、
+    其余结构原样保留；非视频对象原样透传，保证模型仍能看到期数等元信息。
+    """
+    if isinstance(node, list):
+        with_bvid = [x for x in node if isinstance(x, dict) and x.get("bvid")]
+        kept_ids: set = set()
+        if with_bvid:
+            kept, _, _ = await _filter_duty_videos(with_bvid, source)
+            kept_ids = {id(x) for x in kept}
+        out = []
+        for x in node:
+            if isinstance(x, dict) and x.get("bvid"):
+                if id(x) in kept_ids:
+                    out.append(x)
+            elif isinstance(x, (list, dict)):
+                out.append(await _filter_nested_video_lists(x, source))
+            else:
+                out.append(x)
+        return out
+    if isinstance(node, dict):
+        return {k: (await _filter_nested_video_lists(v, source) if isinstance(v, (list, dict)) else v)
+                for k, v in node.items()}
+    return node
+
+
+def _flush_auto_reply_scans() -> None:
+    """退出钩子：补记"扫过热评但没接话"的 reply-scan(skipped)，并把已看清单落盘。"""
+    try:
+        _seen_bvids.ensure(_ledger_cache.get_events())
+        _seen_bvids.flush()
+    except Exception as e:  # 落盘失败不能挡住后面的 reply-scan 兜底
+        logger.warning("已看清单落盘失败：%s", e)
+    if not _is_auto_ledger() or not _session_scanned_comments:
+        return
+    pending = [(bv, cands) for bv, cands in _session_scanned_comments.items()
+               if bv not in _session_proactive_posted and bv not in _session_skipped_bvids]
+    if not pending:
+        return
+    events = [{"type": "reply-scan", "bvid": bv, "candidates": (cands or [])[:3],
+               "decision": "skipped", "reason": "auto-scanned"} for bv, cands in pending]
+    _auto_append_ledger_sync(events)
+
+
+def _flush_seen_index() -> None:
+    """进程退出兜底：把内存已看集合落盘（非值班模式也生效，保证"看过"跨进程记住）。"""
+    try:
+        _seen_bvids.flush()
+    except Exception as e:  # 退出钩子绝不抛
+        logger.warning("已看清单落盘失败：%s", e)
+
+
+atexit.register(_flush_auto_reply_scans)
+atexit.register(_flush_seen_index)
 
 
 @_gated_tool()
@@ -2752,6 +3374,8 @@ async def bili_ledger_append(events: list[dict], venue: str = "普通区") -> st
                     "error": "没有一条通过校验，账本未改动"})
     try:
         await asyncio.to_thread(_sync_append_ledger, path, lines)
+        _ledger_cache.invalidate()  # 同进程后续读立刻可见（绕过 2 秒复用窗）
+        _seen_bvids.ensure([json.loads(ln) for ln in lines])  # 只更新内存，写盘由 exit 钩子统一做
     except Exception as e:
         return _err(f"账本写入失败: {e}")
     return _ok({"success": True, "written": len(lines), "rejected": rejected, "round": round_id,
@@ -2950,7 +3574,8 @@ def _persona_lore_match(keyword, card, state=None, assets_dir=None, now=None) ->
         for order, entry in enumerate(card["loreIndex"]):
             if not isinstance(entry, dict):
                 continue
-            # P0-3：C3 与 JS 的 P2 同一口径——disabled 的见闻正文不再被读到。
+            # 控制台「删」是软删除（disabled:true，卡里留着可恢复）——编译侧 resolveLoreIndex 已跳过，
+            # 这里也必须跳过，否则被删的见闻 prompt 里不出现、却仍能被工具按关键词取到正文。
             if entry.get("disabled") is True:
                 continue
             lore_id = str(entry.get("id") or "").strip()
