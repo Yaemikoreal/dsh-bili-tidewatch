@@ -274,6 +274,18 @@ export const buildLintRules = ({ card = null, bank = null, mode = DEFAULT_ROLLOU
       reasonTemplate: '表情 {count} 个（上限 {max}），冲淡了话本身',
       advice: '表情留一个就够，多出来的用字说。',
     },
+    // 2026-12-09（演员脑）：原来只写在 prompt 里教模型「别这样写」，现在改成门侧判据——
+    // 模型不必自己审，写出来被拦下再改。书面腔起手（「作为一个/首先/其次」）已由卡内
+    // voice.avoid.aiCues + L7 覆盖，这里只补 L7 没有的「学习笔记式」句式。
+    {
+      code: 'L9',
+      name: '落点：学习笔记式「原来 A 是 B」',
+      level: 'warn',
+      kind: 'regexAny',
+      pattern: '原来[^，。！？,.!?]{1,20}(是|就是|竟是|竟然是)',
+      reasonTemplate: '「原来…是…」像学习笔记，读者接不到你的反应',
+      advice: '改成「我以为…，结果…」：先有你的预期，再有反转。',
+    },
     ...redlineChecks(c),
     ...avoidChecks(c),
   ]

@@ -37,8 +37,8 @@ test('编译期产出 used：见闻索引 / canon / 语料 都有据可查', () 
   assert.ok(out.used, 'compilePersona 必须返回 used')
   assert.deepEqual(out.used.loreIds, ['wuchang-ranked'])
   assert.deepEqual(out.used.canonKeys, ['问是不是 AI'])
-  assert.ok(out.used.expressionIds.length > 0, 'P4 用了表达库就该记下来')
-  assert.ok(out.used.expressionIds.length <= 4)
+  // 演员脑：表达库样本不再注入，冷却表也就没有「本轮用过的例句」可记
+  assert.deepEqual(out.used.expressionIds, [])
 })
 
 test('已经用过的见闻不再算"新鲜"（usedToday 生效）', () => {
@@ -134,7 +134,7 @@ test('canon 冷却：冷却表是昨天的 ⇒ 今天照常注入', () => {
     bank: null,
     roundId: 'R-canon2',
   })
-  assert.ok(out.text.includes('问是不是 AI →「'), '昨天的冷却不该挡住今天')
+  assert.ok(out.text.includes('有人问是不是 AI，我就说「'), '昨天的冷却不该挡住今天')
   assert.deepEqual(out.used.canonKeys, ['问是不是 AI'])
 })
 
@@ -195,8 +195,8 @@ test('W2-1：卡链路 ⇒ 报告「本轮参数」里带人设归因行，且 g
   writeFileSync(join(HOME, 'persona', 'state.json'), '{}', 'utf8')
 
   const prompt = buildDutyPrompt(cardCfg(), 'R-attrib')
-  assert.match(prompt, /- 人设（报告头照抄这一行）：人设：smoke@2\.0\.0（/, '报告头必须有可照抄的人设行')
-  assert.match(prompt, /合计 \d+/, '归因行要带总字符数')
+  // 2026-12-09（PLAN-2026-12-09-PROMPT-OFFLOAD）：报告由宿主从账本渲染，prompt 不再让模型照抄人设行
+  assert.ok(!prompt.includes('报告头照抄'), 'prompt 不再注入照抄人设行')
 
   const info = getLastPersonaInject()
   assert.equal(info.roundId, 'R-attrib')
@@ -215,7 +215,7 @@ test('W2-1：legacy 直通 ⇒ 不产出 persona-inject 事件、也不加报告
   writeFileSync(join(HOME, 'persona', 'active.json'), JSON.stringify({ mode: 'file', path: join(HOME, 'persona', 'card.json') }), 'utf8')
 
   const prompt = buildDutyPrompt({ ...cardCfg(), personaPrompt: legacyFile }, 'R-legacy')
-  assert.ok(!prompt.includes('人设（报告头照抄这一行）'), 'legacy 不该有卡链路归因行')
+  assert.ok(!prompt.includes('报告头照抄'), 'legacy 也不该有归因照抄行')
   const info = getLastPersonaInject()
   assert.equal(info.personaRes.mode, 'legacy')
   assert.equal(info.injectEvent, null, 'legacy 不落 persona-inject')
@@ -247,12 +247,13 @@ const ensureCard = () => {
   writeFileSync(join(HOME, 'persona', 'state.json'), '{}', 'utf8')
 }
 
-test('W7-2 observe（默认）：节奏太密只在 prompt 里提示，**不**压评论上限', () => {
+// 演员脑：发言门控不再往 prompt 里写"观察中/压过"这类提示，只作为宿主侧的配额闸门生效。
+// 门的判定结果仍能从 getLastSpeakGate() 读到（控制台与归因用），这里验配额不被 observe 收紧。
+test('W7-2 observe（默认）：节奏太密不压评论上限', () => {
   ensureCard()
   const prompt = buildDutyPrompt({ ...cardCfg(), commentsPerRound: 2 }, 'R-gate-obs', denseEvents())
-  assert.match(prompt, /- 发言节奏（宿主算好、别自己数）：发言门控：观察中（不拦） · 收紧 —— /)
+  assert.ok(!/发言门控/.test(prompt), '演员脑：门控提示已移出 prompt')
   assert.match(prompt, /本轮最多 2 条/, 'observe 不改上限')
-  assert.ok(!/门控压过/.test(prompt), 'observe 不该出现"压过"字样')
   const info = getLastSpeakGate()
   assert.equal(info.roundId, 'R-gate-obs')
   assert.equal(info.gate.mode, 'observe')
@@ -260,23 +261,19 @@ test('W7-2 observe（默认）：节奏太密只在 prompt 里提示，**不**�
   assert.equal(info.gate.enforced, false)
 })
 
-test('W7-2 enforce：节奏太密时真的把本轮评论上限压到 1 条（且写明压过）', () => {
+test('W7-2 enforce：节奏太密时真的把本轮评论上限压到 1 条', () => {
   ensureCard()
   const prompt = buildDutyPrompt({ ...cardCfg(), commentsPerRound: 2, speakGateMode: 'enforce' }, 'R-gate-enf', denseEvents())
-  assert.match(prompt, /本轮最多 1 条（门控压过：原 2 → 1）/)
-  assert.match(prompt, /已把本轮评论上限压到 1 条/)
+  assert.match(prompt, /本轮最多 1 条/)
   assert.equal(getLastSpeakGate().gate.enforced, true)
 })
 
-test('W7-2 节奏正常 / off 档：上限与文案都按原样', () => {
+test('W7-2 节奏正常 / off 档：上限按原样', () => {
   ensureCard()
   const normal = buildDutyPrompt({ ...cardCfg(), commentsPerRound: 2 }, 'R-gate-ok', quietEvents())
-  assert.match(normal, /发言门控：观察中（不拦） · 正常/)
   assert.match(normal, /本轮最多 2 条/)
-  assert.ok(!/门控压过/.test(normal))
 
   const off = buildDutyPrompt({ ...cardCfg(), commentsPerRound: 2, speakGateMode: 'off' }, 'R-gate-off', denseEvents())
-  assert.match(off, /发言门控：关闭 · 正常/)
   assert.match(off, /本轮最多 2 条/)
   assert.equal(getLastSpeakGate().gate.mode, 'off')
 })

@@ -31,14 +31,16 @@ const arr = (v) => (Array.isArray(v) ? v : [])
  * 把"L0 要考察的字段"拼成一段纯文本（不含 creatorNotes）。
  * L0 的禁止句占比、词频、签名梗都在这段文本上算。
  *
- * 口径说明（W1-4）：这里是 **L0 考察对象**，不是"逐字注入清单"——
+ * 口径说明（W1-4 / A 方案 2026-12-10）：这里是 **L0 考察对象**，不是"逐字注入清单"——
  *   - 示例（samples）、traits/contradictions/canon/loreIndex 等按**抽样**注入（3–5 条 / 前 N 条），
  *     所以要求"每一条都出现在 compilePersona().text 里"是错的；
- *   - 但**单值字段**（identity.*、voice 事实、stance 的 topic/attitude/how/misread、
- *     redlines 的 rule/instead、behaviorStyle.interestFirst）必须真被注入，
- *     否则就是"卡里写了、L0 算它已注入、prompt 里没有"的口径分叉（W1-4 修的就是这 3 项）。
+ *   - **单值字段**（identity.*、voice 事实、stance 的 topic/attitude/how、redlines 的 rule/instead、
+ *     behaviorStyle.interestFirst）必须真被注入，否则就是"卡里写了、L0 算它已注入、prompt 里没有"的口径分叉。
+ *   - A 方案把"给质量门看的判据"从考察集里拿掉了：voice.sentence / punctuation / emoji /
+ *     moves / avoid.* / samples（这些由 lint 直接读卡判，不再进 prompt，也不再要求现身）；
+ *     traits 只注入首个行为句、stance.misread 从不注入（卡作者自注）—— 二者同样移出。
  *   - `mindset.judgement` / `voice.jargon.quotaPerDay|cooldownRounds` 不在本函数里：
- *     它们不是"注入文本"，quota 由宿主账本执行、judgement 是配比自述（定论见 compile.js voiceFacts 注释）。
+ *     它们不是"注入文本"，quota 由宿主账本执行、judgement 是配比自述。
  */
 export const injectedText = (card = {}) => {
   const parts = []
@@ -47,25 +49,25 @@ export const injectedText = (card = {}) => {
 
   const v = card.voice || {}
   parts.push(...arr(v.register))
-  parts.push(...arr(v.moves))
+  // 2026-12-09（演员脑）：voice.moves 不再注入 prompt（收法自审已移到质量门），
+  // 从「L0 认作已注入」的考察集里一并拿掉，避免口径分叉。
+  // 仍保留卡里 moves 字段与 moves-table 判据（卡作者用），只是不要求它出现在 prompt。
   if (v.jargon?.allow) parts.push(arr(v.jargon.allow).join(' '))
   if (v.intensity) parts.push(...Object.values(v.intensity).filter(isStr))
-  if (v.avoid) {
-    parts.push(...arr(v.avoid.aiCues), ...arr(v.avoid.bookish), ...arr(v.avoid.bannedWords))
-  }
-  parts.push(...arr(v.samples?.good).map((s) => s?.text), ...arr(v.samples?.bad).map((s) => s?.text))
+  // 2026-12-10（A 方案）：voice.avoid.* / samples 不再进 prompt（禁用词归质量门 L7，样本块不注入），
+  // 从考察集一并拿掉，避免口径分叉。
 
   const m = card.mindset || {}
-  for (const t of arr(m.traits)) {
-    parts.push(t?.name, ...arr(t?.behaviors))
-  }
+  // traits 只注入首个行为句（compile.js renderTemper），名称与其余行为句不进 prompt
+  for (const t of arr(m.traits)) parts.push(arr(t?.behaviors)[0])
   parts.push(...arr(m.contradictions))
   if (m.emotion) parts.push(m.emotion.breakingPoint)
 
   const taste = card.taste || {}
   parts.push(...arr(taste.watch), ...arr(taste.avoid), ...arr(taste.criteria))
 
-  for (const s of arr(card.stance)) parts.push(s?.topic, s?.attitude, s?.how, s?.misread)
+  // stance.misread 是卡作者自注，从不注入 prompt
+  for (const s of arr(card.stance)) parts.push(s?.topic, s?.attitude, s?.how)
 
   for (const r of arr(card.redlines)) parts.push(r?.rule, r?.instead)
 

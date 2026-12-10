@@ -140,6 +140,14 @@ const scenarios = () => ({
     },
     { name: 'char-budget-two', keyword: '长文', card: card([INDEX.longA, INDEX.longB]), assets: assetsLong },
     { name: 'char-budget-one', keyword: '巨长', card: card([INDEX.huge]), assets: assetsLong },
+    {
+      // 控制台「删」= 软删除（disabled:true）：prompt 侧 resolveLoreIndex 已跳过，
+      // Python 侧必须同步跳过，否则用户删掉的见闻仍能被 bili_persona_lore 取到正文。
+      name: 'soft-deleted-skipped',
+      keyword: '今天熬夜了',
+      card: card([{ ...INDEX.nightOwl, disabled: true }, INDEX.nightOwl2]),
+      assets: assetsMain,
+    },
     { name: 'no-hit', keyword: '量子力学导论', card: card([INDEX.wuchang, INDEX.nightOwl]), assets: assetsMain },
     { name: 'blank-keyword', keyword: '   ', card: card([INDEX.wuchang]), assets: assetsMain },
     { name: 'card-missing', keyword: '勇气', card: null, assets: assetsMain },
@@ -344,6 +352,17 @@ test('W6-1 子串命中：中文关键词「无畏契约上分」命中见闻，
   assert.equal(r.matched[0].truncated, false)
   assert.equal(r.matched[0].chars, [...r.matched[0].body].length)
   assert.equal(r.total, 1)
+})
+
+/* ───────────────────────── 1b. 软删除必须对工具侧同样生效 ───────────────────────── */
+
+test('W3-3 软删除的见闻：bili_persona_lore 不得再命中（否则控制台「删」形同虚设）', (t) => {
+  if (!needPython(t)) return
+  const r = matchOf('soft-deleted-skipped')
+  assert.equal(r.ok, true, JSON.stringify(r))
+  const ids = r.matched.map((x) => x.id)
+  assert.ok(!ids.includes('night-owl'), `被软删的 night-owl 仍被返回：${JSON.stringify(r)}`)
+  assert.ok(ids.includes('night-owl-2'), `未删的 night-owl-2 应仍能命中：${JSON.stringify(r)}`)
 })
 
 /* ───────────────────────── 2. 大小写 / 全角半角归一 ───────────────────────── */
