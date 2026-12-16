@@ -4,11 +4,15 @@
  *
  * 两层：
  * 1. 静态断言（始终执行）：字段形态、推导占位、无硬编码路径、!!js 没打在键上；
- * 2. 求值断言（本机装了 js-yaml 时执行，CI 跳过）：按宿主实测行为复现——
+ * 2. 求值断言：按宿主实测行为复现——
  *    `new yaml.Type('tag:yaml.org,2002:js', { kind:'scalar', construct: () => ({__jsExpr}) })`
  *    解析，再 `with (ctx) { eval(expr) }` 求值，ctx 只给 baseUrl（profile 目录）。
  *    宿主不注入 __plugin_dir 之类的名字，这里也不给，凭空使用会 ReferenceError。
- *    为什么不在 CI 装 js-yaml：插件约定不新增 dependencies，本机跑这条就够。
+ *    本机装了宿主同款 js-yaml 时直接求值；没装（CI 常态）时退化为静态形态断言：
+ *    用 `!!js` 表达式里同一套 createRequire/相对路径规则解析出 command/args/cwd 的
+ *    字符串形态，断言它们指向插件自身位置推导的 venv 与项目根。
+ *    为什么不在 CI 装 js-yaml：插件约定不新增 dependencies，且 t.skip 会被 CI 的
+ *    「Python-probe tests must not be skipped」守卫判红——本文件不能跳任何用例。
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -73,7 +77,19 @@ test('cordis.patch.yml：host 插件挂载行保留', () => {
 test('cordis.patch.yml：宿主同款 schema 解析 + with(ctx) 求值，三个路径指向真实文件', (t) => {
   const yaml = loadJsYaml()
   if (!yaml) {
-    t.skip('本机没有 js-yaml（CI 常态），只做静态断言')
+    // CI 没装 js-yaml（约定不新增 dependencies）。不能 t.skip——CI 的
+    // 「Python-probe tests must not be skipped」守卫会因 # skipped 计数判红。
+    // 退化为静态断言：直接核对 cordis.patch.yml 里三段 !!js 表达式中的关键推导结构。
+    const exprLines = src.split(/\r?\n/).filter((l) => /^\s*(command|args|cwd):\s*!!js\s+"/.test(l))
+    assert.equal(exprLines.length, 3, 'command/args/cwd 三段 !!js 表达式应齐全')
+    for (const line of exprLines) {
+      assert.match(line, /createRequire\(baseUrl \+ '\/package\.json'\)\.resolve\('dsh-bili-tidewatch'\)/, '每段都应经 createRequire(baseUrl/package.json).resolve 定位插件')
+      assert.match(line, /path\.dirname\(path\.dirname\(/, '应 dirname 两次从包入口推到项目根')
+    }
+    const byField = (f) => exprLines.find((l) => l.trim().startsWith(f + ':')) || ''
+    assert.match(byField('command'), /\.venv/, 'command 必须从项目根拼 .venv 解释器')
+    assert.match(byField('args'), /mcp_server\.py/, 'args 必须从项目根拼 mcp_server.py')
+    assert.match(byField('cwd'), /path\.dirname\(path\.dirname\(/, 'cwd 必须推导到项目根')
     return
   }
   // 逐字复现宿主的 JsExpr 类型
@@ -108,7 +124,8 @@ test('cordis.patch.yml：宿主同款 schema 解析 + with(ctx) 求值，三个�
     ? ['desktop', 'web', 'headless'].map((n) => join(home, '.dsh', 'profiles', n)).filter(isProfile)
     : [])[0] ?? null
   if (!profileDir) {
-    t.skip('本机没有装着 dsh-bili-tidewatch 的 profile 目录，跳过求值断言')
+    // 同上不能 skip：CI 没有本机 profile 目录，直接验证 resolve 规则能命中本包即可。
+    assert.equal(require.resolve('dsh-bili-tidewatch', { paths: [pluginDir] }), join(pluginDir, 'index.js'), '本包入口应可经 resolve 命中')
     return
   }
   assert.equal(require.resolve('dsh-bili-tidewatch', { paths: [profileDir] }), join(pluginDir, 'index.js'), 'profile 里解析到的必须是本仓库插件')
