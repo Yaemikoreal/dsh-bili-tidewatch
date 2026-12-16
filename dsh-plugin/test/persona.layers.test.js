@@ -17,7 +17,7 @@ process.env.BILI_FENSHEN_HOME = HOME
 
 const { compilePersona, buildState, buildTail } = await import('../lib/persona/compile.js')
 const { buildLayers, resolvePosition } = await import('../lib/persona/layers.js')
-const { resolveBudget, resolveModes, effectiveModes, degradationPlan, BUDGET } = await import('../lib/persona/budget.js')
+const { resolveBudget, resolveModes, effectiveModes, degradationPlan, BUDGET, TOTAL_MAX } = await import('../lib/persona/budget.js')
 const { deriveState } = await import('../lib/persona/state.js')
 const { smokeCard } = await import('./fixtures/persona/smoke-card.js')
 const { resolvePersona, previewPersona } = await import('../lib/persona/index.js')
@@ -61,21 +61,16 @@ test('layers：c1 只放前段（core/lore + 结束标记），c2 只放后段�
   assert.ok(!layer.c2.includes('===== 我记得的自己 ====='), '身份不该进后段')
 })
 
-test('layers：c3Hints 给 W6 留结构（interpolate:false / 预算 / 见闻索引）', () => {
+test('layers：不再返回 c3Hints 伪通道（批次 2：C3 = bili_persona_lore 工具）', () => {
   const layer = buildLayers({ card: whaleCard(), state: stateAt(whaleCard()), bank: null, roundId: 'R1' })
-  assert.equal(layer.c3Hints.channel, 'generate-time')
-  assert.equal(layer.c3Hints.target, 'systemPrompt.context')
-  assert.equal(layer.c3Hints.interpolate, false)
-  assert.ok(layer.c3Hints.maxChars <= 600)
-  assert.ok(Array.isArray(layer.c3Hints.loreIndex) && layer.c3Hints.loreIndex.length > 0)
-  assert.ok(layer.c3Hints.loreIndex.every((e) => e.id && Array.isArray(e.keys)))
+  assert.equal(layer.c3Hints, undefined, 'c3Hints 没有消费方，必须从返回值删除')
 })
 
 test('setStats：五块体量 + 总长（与旧 summarize 口径一致）', () => {
   const layer = buildLayers({ card: whaleCard(), state: stateAt(whaleCard()), bank: null, roundId: 'R1' })
   assert.equal(layer.stats.per.length, 5)
   assert.equal(layer.stats.total, layer.stats.per.reduce((n, b) => n + b.len, 0))
-  assert.equal(layer.stats.totalMax, 3000)
+  assert.equal(layer.stats.totalMax, TOTAL_MAX)
 })
 
 /* ───────────────────────── W1-2：场域字数 ───────────────────────── */
@@ -209,7 +204,7 @@ test('预览=实际：previewPersona 默认与 resolvePersona(modes:card) 用同
   assert.equal(res.mode, 'card')
   // 演员脑：场域字数已不进 prompt；res.modes 仍是宿主侧口径（质量门读同一份）
   assert.deepEqual(res.modes, resolveModes(card))
-  assert.ok(res.c3Hints && res.c3Hints.interpolate === false, '卡模式要带 c3 结构')
+  assert.equal(res.c3Hints, undefined, '卡模式不再带 c3 伪通道')
 
   const pre = previewPersona({ card, events: [], roundId: 'R-eq', now })
   assert.deepEqual(pre.modes, res.modes)

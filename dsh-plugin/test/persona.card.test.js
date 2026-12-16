@@ -146,7 +146,8 @@ test('口径一致性：L0 认作已注入的单值字段，片段必须真出�
 })
 
 test('迁移器：能拆 v1 markdown，且未识别段落进 creatorNotes + 标 needsReview', () => {
-  const md = readFileSync(preset('persona-whale.md'), 'utf8')
+  // 批二把 persona-whale.md 移入 test/fixtures 当 legacy 夹具（云端不再留 prompts/ 下）。
+  const md = readFileSync(fileURLToPath(new URL('./fixtures/persona-whale.md', import.meta.url)), 'utf8')
   const { card, report } = migrateLegacyMarkdown(md, { id: 'migrated', name: '迁移测试' })
   assert.equal(card.spec, SPEC)
   assert.ok(report.mapped.length >= 5, `识别节数：${report.mapped.length}`)

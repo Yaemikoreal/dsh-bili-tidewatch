@@ -45,13 +45,13 @@ test('whale 空账本：6 条 canon 与尾注全部行都进 prompt（P0-1）', 
   const out = compilePersona(card, { state, bank: null, roundId: 'P0-1' })
   assert.equal(out.blocks.core.over, false, '空账本下 core 不应再触发整行裁剪')
   for (const c of card.canon) {
-    assert.ok(out.blocks.core.text.includes(c.say), `canon 被静默截断：${c.when}`)
+    // 演员脑 renderCanon 会 stripEnd(say) 去掉末尾句号——按去句号后的文本比对。
+    const say = String(c.say).trim().replace(/[。.]$/, '')
+    assert.ok(out.blocks.core.text.includes(say), `canon 被静默截断：${c.when}`)
   }
   const tail = out.blocks.tail.text
-  for (const frag of ['1) 别收在判断上', '2) 第一句单独拿出来', '3) 红线：']) {
-    assert.ok(tail.includes(frag), `尾注行被静默截断：${frag}`)
-  }
-  assert.equal(tail.split('\n').length, 3, '批次 3 尾注固定 3 行')
+  // 演员脑：尾注只留「兴趣优先 + 红线」两行（自审/场域/剧院行移出，见 persona.content.test.js）。
+  assert.equal(tail.split('\n').length, 2, '演员脑尾注 2 行')
   // 卡的显式预算合计必须落在总上限内（validateCard 已经拦，但这里锁住 whale 的实际值）
   const budget = card.render?.budget || {}
   const sum = Object.values(budget).reduce((a, b) => a + Number(b || 0), 0)

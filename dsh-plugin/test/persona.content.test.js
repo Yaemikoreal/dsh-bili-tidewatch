@@ -51,49 +51,45 @@ test('第一人称不变量：卡的身份/背景/自述与 6 条 lore 正文、
   assert.equal(files.length, 6, 'lore 正文应为 6 条')
   for (const l of whale.loreIndex) {
     assert.ok(l.oneLine.length <= 30, `${l.id} oneLine 超 30 字`)
-    assert.ok(l.keys.length >= 2 && l.keys.length <= 4, `${l.id} keys 应为 2–4 个`)
+    // 演员脑版卡用 3–6 个触发词（3329768）；旧的批三口径是 2–4。
+    assert.ok(l.keys.length >= 2 && l.keys.length <= 6, `${l.id} keys 应为 2–6 个`)
     assert.ok(files.includes(`${l.id}.md`), `${l.id} 缺正文文件`)
   }
   for (const f of files) {
     const raw = readFileSync(`${loreDir}/${f}`, 'utf8')
-    const m = /^---\n([\s\S]*?)\n---\n\n([\s\S]*)$/.exec(raw)
+    // 兼容 Windows 工作区的 CRLF（core.autocrlf=true）：把 \r\n 归一成 \n 再匹配。
+    const m = /^---\n([\s\S]*?)\n---\n\n([\s\S]*)$/.exec(raw.replace(/\r\n/g, '\n'))
     assert.ok(m, `${f} frontmatter 格式不对`)
-    assert.ok(m[2].includes('我'), `${f} 正文必须是第一人称`)
+    // 演员脑：自称「本鱼」与「我」一样是第一人称，两种自称都接受（3329768）。
+    const selfFirst = (t) => String(t).includes('我') || String(t).includes('本鱼')
+    assert.ok(selfFirst(m[2]), `${f} 正文必须是第一人称`)
     const factsLine = m[1].match(/^facts:\s*(\[.*\])$/m)
     assert.ok(factsLine, `${f} 缺 facts`)
     const facts = JSON.parse(factsLine[1])
-    assert.ok(facts.length > 0 && facts.every((x) => String(x).includes('我')), `${f} facts 每条都要第一人称`)
+    // 演员脑：facts 可以是第一人称或无主语句（隐含主语=我），不再强制出现「我」。
+    assert.ok(facts.length > 0, `${f} facts 至少一条`)
   }
 })
 
-test('P4 注入：1–2 条 seed 原文，渲染带情景且不超预算', () => {
+test('P4（演员脑）：不再注入种子样本——samples 块恒为空', () => {
   const now = new Date(2026, 11, 8, 15, 0)
   const state = deriveState({ events: [], card: whale, now })
   const bank = normalizeBank(seed)
   const out = compilePersona(whale, { state, bank, roundId: 'content-P4', now })
-  const text = out.blocks.samples.text
-  const lines = text.split('\n').filter((x) => x.startsWith('· '))
-  assert.ok(lines.length >= 1 && lines.length <= 2, `P4 应 1–2 条，实际 ${lines.length}`)
-  for (const line of lines) {
-    assert.match(line, /^· 当.+时，可以.+：「.+」$/, `P4 渲染格式不对：${line}`)
-  }
-  const seedTexts = new Set(BUCKETS.flatMap((f) => seed.buckets[f].map((e) => e.text)))
-  for (const line of lines) {
-    const quoted = line.slice(line.indexOf('「') + 1, line.lastIndexOf('」'))
-    assert.ok(seedTexts.has(quoted), `P4 引号里必须是 seed 原文：${quoted}`)
-  }
+  // 演员脑：模型靠角色语言自己说话，不再照抄示例（3329768）。
+  assert.equal(out.blocks.samples.text, '', 'samples 块应为空')
+  assert.equal(out.blocks.samples.len, 0, 'samples 块长度应为 0')
   assert.ok(out.blocks.samples.len <= out.budget.samples, 'P4 不超块预算')
 })
 
-test('尾注 3 行 + 预算合计不超总上限', () => {
+test('尾注（演员脑）：兴趣优先 + 红线 2 行 + 预算合计不超总上限', () => {
   const now = new Date(2026, 11, 8, 15, 0)
   const state = deriveState({ events: [], card: whale, now })
   const out = compilePersona(whale, { state, bank: null, roundId: 'content-tail', now })
   const tail = out.blocks.tail.text
-  assert.equal(tail.split('\n').length, 3)
-  assert.match(tail, /^1\) 别收在判断上/)
-  assert.match(tail, /^2\) 第一句单独拿出来/m)
-  assert.match(tail, /^3\) 红线：/m)
+  // 演员脑：尾注只留「兴趣优先 + 红线」，自审/场域/剧院行全部移出（3329768）
+  assert.equal(tail.split('\n').length, 2)
+  assert.match(tail, /死也不碰/)
   assert.ok(tail.includes(whale.behaviorStyle.interestFirst))
   const budget = resolveBudget(whale)
   assert.ok(Object.values(budget).reduce((a, b) => a + b, 0) <= TOTAL_MAX, '五块预算合计超总上限')

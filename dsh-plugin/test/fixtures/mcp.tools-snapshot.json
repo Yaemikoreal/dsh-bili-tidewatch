@@ -294,7 +294,7 @@
     "name": "bili_login_check"
   },
   "bili_persona_lore": {
-    "description": "\n    按现场关键词取最多 2 条「见闻正文」（生成期世界书：看见视频/热评之后再决定用哪条）。\n\n    只在**准备写评论/回复/动态**、且标题或热评让你想起「我好像有类似经历」时调用一次；\n    纯本地只读、不联网。\n\n    Args:\n        keyword: 现场关键词（把视频标题 + 字幕要点 + 热评关键词拼起来最准，如\"无畏契约 上分 残局\"）\n\n    Returns:\n        JSON：{ok, matched:[{id, oneLine, usedToday, body, chars, truncated}], total, note}\n        - 命中：matched 最多 2 条、总正文 ≤600 字；usedToday=true 表示今天已经用过（可返回但该换一条）；\n        - 没命中：matched 为空（这很正常，别硬凑，也别凭印象编细节）；\n        - 见闻库不可用：ok=false、matched 为空 → 本轮照常进行，别重试。\n    ",
+    "description": "\n    按现场关键词取最多 2 条「见闻正文」（生成期世界书：看见视频/热评之后再决定用哪条）。\n\n    只在**准备写评论/回复/动态**、且标题或热评让你想起「我好像有类似经历」时调用一次；\n    纯本地只读、不联网。\n\n    Args:\n        keyword: 现场关键词（把视频标题 + 字幕要点 + 热评关键词拼起来最准，如\"无畏契约 上分 残局\"）\n\n    Returns:\n        JSON：{ok, matched:[{id, oneLine, usedToday, body, chars, truncated}], total, note}\n        - 命中：matched 最多 2 条、总正文 ≤600 字；usedToday=true 表示今天已经用过（可返回但该换一条）；\n        - 没命中：matched 为空（这很正常，别硬凑，也别凭印象编细节）；\n        - 见闻库不可用：ok=false、matched 为空 → 本轮照常进行，别重试；\n        - 人设导出缺失/过期：{success:false, error} → 请主人在控制台保存/重新导出人设，本轮照常进行。\n    ",
     "inputSchema": {
       "properties": {
         "keyword": {
@@ -311,7 +311,7 @@
     "name": "bili_persona_lore"
   },
   "bili_persona_note": {
-    "description": "\n    把值得沉淀的素材提交为「人设自演化候选」。提交后宿主会在下一轮值班启动前质检入库。\n\n    两种用法：\n    - kind=\"corpus\"：沉淀一句语料（自己说过且想再用的话用 origin=\"self\"；\n      社区都在用的公共梗用 origin=\"community\" 并写明 source，**且必须带 originalText（原帖热评原文）**；\n      **别人评论的原句绝对不许提交**）\n    - kind=\"lore\"：沉淀一条见闻（这个号的生活碎片，如\"照着做菜视频煮翻车了\"；\n      只能编角色的生活细节，不许出现可被当真的现实事实）\n\n    Args:\n        kind: 'corpus'（语料）或 'lore'（见闻）\n        form: corpus 必填：reaction/question/experience/meme/detail/rant 六桶之一\n        text: corpus 必填：语料原文（≤100 字）\n        origin: corpus 用：'self'（自己发过的，宿主会跟账本对账）或 'community'（公共梗，≤30 字）\n        source: 来源说明（community 必填；self 可写互动情况，如\"被赞 5 次\"）\n        originalText: **corpus/community 必填**：原帖热评原文（宿主用它做\"与原帖\"改写检查；缺了会被拒）\n        id: lore 可选：见闻 id（字母数字-连字符；缺了宿主生成）\n        keys: lore 必填：触发词列表（命中这些词时才读正文）\n        oneLine: lore 必填：一行摘要（≤40 字，会常驻 prompt）\n        body: lore 可选：正文（≤600 字，不注入，命中后才读）\n\n    Returns:\n        提交回执 JSON\n    ",
+    "description": "\n    把值得沉淀的素材提交为「采集便签」。批次 2 起**只落 pending，不自动入库**；\n    主人会在控制台「候选」页人工复核（接受后才进语料库/见闻库）。\n\n    两种用法：\n    - kind=\"corpus\"：沉淀一句语料（自己说过且想再用的话用 origin=\"self\"；\n      社区都在用的公共梗用 origin=\"community\" 并写明 source，**且必须带 originalText（原帖热评原文）**；\n      **别人评论的原句绝对不许提交**）\n    - kind=\"lore\"：沉淀一条见闻（这个号的生活碎片，如\"照着做菜视频煮翻车了\"；\n      只能编角色的生活细节，不许出现可被当真的现实事实）\n\n    Args:\n        kind: 'corpus'（语料）或 'lore'（见闻）\n        form: corpus 必填：reaction/question/experience/meme/detail/rant 六桶之一\n        text: corpus 必填：语料原文（≤100 字）\n        origin: corpus 用：'self'（自己发过的，宿主会跟账本对账）或 'community'（公共梗，≤30 字）\n        source: 来源说明（community 必填；self 可写互动情况，如\"被赞 5 次\"）\n        originalText: **corpus/community 必填**：原帖热评原文（宿主用它做\"与原帖\"改写检查；缺了会被拒）\n        id: lore 可选：见闻 id（字母数字-连字符；缺了宿主生成）\n        keys: lore 必填：触发词列表（命中这些词时才读正文）\n        oneLine: lore 必填：一行摘要（≤40 字，会常驻 prompt）\n        body: lore 可选：正文（≤600 字，不注入，命中后才读）\n\n    Returns:\n        提交回执 JSON\n    ",
     "inputSchema": {
       "properties": {
         "body": {
