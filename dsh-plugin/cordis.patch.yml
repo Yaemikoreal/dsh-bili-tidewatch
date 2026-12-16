@@ -32,15 +32,15 @@
         transport: stdio
         # 跨平台 venv 解释器：Windows 先试 .venv/Scripts/python.exe，其余先试 .venv/bin/python；
         # 都找不到就回退列表第一个（spawn 时会给出明确报错）
-        command: !!js "(() => { const path = process.getBuiltinModule('node:path'); const fs = process.getBuiltinModule('node:fs'); const root = path.dirname(path.dirname(process.getBuiltinModule('node:module').createRequire(baseUrl + '/package.json').resolve('dsh-bili-fenshen'))); const win = process.platform === 'win32'; const cands = win ? [path.join(root, '.venv', 'Scripts', 'python.exe'), path.join(root, '.venv', 'bin', 'python'), path.join(root, '.venv', 'bin', 'python3')] : [path.join(root, '.venv', 'bin', 'python'), path.join(root, '.venv', 'bin', 'python3'), path.join(root, '.venv', 'Scripts', 'python.exe')]; return cands.find((p) => fs.existsSync(p)) || cands[0]; })()"
-        args: !!js "(() => { const path = process.getBuiltinModule('node:path'); const root = path.dirname(path.dirname(process.getBuiltinModule('node:module').createRequire(baseUrl + '/package.json').resolve('dsh-bili-fenshen'))); return [path.join(root, 'mcp_server.py')]; })()"
+        command: !!js "(() => { const path = process.getBuiltinModule('node:path'); const fs = process.getBuiltinModule('node:fs'); const root = path.dirname(path.dirname(process.getBuiltinModule('node:module').createRequire(baseUrl + '/package.json').resolve('dsh-bili-tidewatch'))); const win = process.platform === 'win32'; const cands = win ? [path.join(root, '.venv', 'Scripts', 'python.exe'), path.join(root, '.venv', 'bin', 'python'), path.join(root, '.venv', 'bin', 'python3')] : [path.join(root, '.venv', 'bin', 'python'), path.join(root, '.venv', 'bin', 'python3'), path.join(root, '.venv', 'Scripts', 'python.exe')]; return cands.find((p) => fs.existsSync(p)) || cands[0]; })()"
+        args: !!js "(() => { const path = process.getBuiltinModule('node:path'); const root = path.dirname(path.dirname(process.getBuiltinModule('node:module').createRequire(baseUrl + '/package.json').resolve('dsh-bili-tidewatch'))); return [path.join(root, 'mcp_server.py')]; })()"
         env:
           PYTHONUTF8: '1'
           PYTHONIOENCODING: 'utf-8'
-        cwd: !!js "(() => { const path = process.getBuiltinModule('node:path'); return path.dirname(path.dirname(process.getBuiltinModule('node:module').createRequire(baseUrl + '/package.json').resolve('dsh-bili-fenshen'))); })()"
+        cwd: !!js "(() => { const path = process.getBuiltinModule('node:path'); return path.dirname(path.dirname(process.getBuiltinModule('node:module').createRequire(baseUrl + '/package.json').resolve('dsh-bili-tidewatch'))); })()"
         failOnStartupError: true
     - id: bili-fenshen
-      name: 'dsh-bili-fenshen'
+      name: 'dsh-bili-tidewatch'
       config: {}
       # 值班轮模型：留空 = 跟随当前会话的默认模型（安装后在控制台「操作台 → 配置 → 模型」里改更方便，
       # 会写入 <家目录>/config.json 覆盖层，不必改这个文件）。要直接写死就取消下面注释：

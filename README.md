@@ -5,15 +5,15 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Node 18+](https://img.shields.io/badge/node-18%2B-green.svg)](https://nodejs.org/)
-[![CI](https://github.com/Yaemikoreal/BilibiliPlayer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Yaemikoreal/BilibiliPlayer/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Yaemikoreal/BilibiliPlayer.svg)](https://github.com/Yaemikoreal/BilibiliPlayer/releases)
-[![Stars](https://img.shields.io/github/stars/Yaemikoreal/BilibiliPlayer.svg)](https://github.com/Yaemikoreal/BilibiliPlayer/stargazers)
+[![CI](https://github.com/Yaemikoreal/dsh-bili-tidewatch/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Yaemikoreal/dsh-bili-tidewatch/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Yaemikoreal/dsh-bili-tidewatch.svg)](https://github.com/Yaemikoreal/dsh-bili-tidewatch/releases)
+[![Stars](https://img.shields.io/github/stars/Yaemikoreal/dsh-bili-tidewatch.svg)](https://github.com/Yaemikoreal/dsh-bili-tidewatch/stargazers)
 
 > DeepSeek Harness 插件 · 按章程、配额与人设照看一个B站小号
 
-**dsh-bili-fenshen** 是一个运行在本机的 DSH 插件。它把本地 MCP 数据层挂载给 Agent，再配上一份值班章程、一套人设卡和一本可回查的账本，让 Agent 按排班与配额完成内容消费与评论区互动。
+**dsh-bili-tidewatch** 是一个运行在本机的 DSH 插件。它把本地 MCP 数据层挂载给 Agent，再配上一份值班章程、一套人设卡和一本可回查的账本，让 Agent 按排班与配额完成内容消费与评论区互动。
 
-仓库目录名沿用 `BilibiliPlayer`，项目本身与播放器无关。登录凭证、账本、日报、人设与日志都留在本机；除B站 Web API 外，不依赖任何远程服务。
+仓库名 `dsh-bili-tidewatch`。登录凭证、账本、日报、人设与日志都留在本机；除B站 Web API 外，不依赖任何远程服务。
 
 控制台 3 页：今日、记录、配置。它不是另一个信息聚合器，只是把一轮轮值班留下的事实摊开：今天做了什么、每个视频经历了什么、哪些参数正在生效。
 
@@ -92,8 +92,8 @@
 前置：Python 3.10+、[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 桌面版、能访问B站 API 的网络。
 
 ```bash
-git clone https://github.com/Yaemikoreal/BilibiliPlayer.git
-cd BilibiliPlayer
+git clone https://github.com/Yaemikoreal/dsh-bili-tidewatch.git
+cd dsh-bili-tidewatch
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt   # Windows
 # ./.venv/bin/python -m pip install -r requirements.txt          # macOS / Linux
@@ -120,7 +120,7 @@ dsh plugin --profile desktop add link:<项目路径>/dsh-plugin
 ## 仓库结构
 
 ```text
-BilibiliPlayer/
+dsh-bili-tidewatch/
 ├── mcp_server.py            # 本地 MCP 数据层：35 个工具，FastMCP / stdio
 ├── bili_login.py            # 命令行扫码登录（备用入口）
 ├── requirements.txt         # Python 依赖

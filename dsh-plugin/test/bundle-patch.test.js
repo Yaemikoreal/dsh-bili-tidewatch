@@ -62,12 +62,12 @@ test('cordis.patch.yml：command / args / cwd 都从插件位置推导', () => {
   assert.match(code, /cwd:\s*!!js\s+"/, 'cwd 应为 !!js 表达式')
   // 宿主不注入 __plugin_dir 之类的名字，只能靠 baseUrl 走 createRequire
   // createRequire 的参数必须是文件路径：直接传 profile 目录在 Node 22 上解析失败
-  assert.match(src, /createRequire\(baseUrl \+ '\/package\.json'\)\.resolve\('dsh-bili-fenshen'\)/, '定位插件必须用 createRequire(baseUrl 下的文件)')
+  assert.match(src, /createRequire\(baseUrl \+ '\/package\.json'\)\.resolve\('dsh-bili-tidewatch'\)/, '定位插件必须用 createRequire(baseUrl 下的文件)')
   assert.match(src, /mcp_server\.py/, 'args 必须指向 mcp_server.py')
 })
 
 test('cordis.patch.yml：host 插件挂载行保留', () => {
-  assert.match(src, /id:\s*bili-fenshen\r?\n\s+name:\s*'dsh-bili-fenshen'/, '必须保留 bili-fenshen Host 挂载行')
+  assert.match(src, /id:\s*bili-fenshen\r?\n\s+name:\s*'dsh-bili-tidewatch'/, '必须保留 bili-fenshen Host 挂载行')
 })
 
 test('cordis.patch.yml：宿主同款 schema 解析 + with(ctx) 求值，三个路径指向真实文件', (t) => {
@@ -94,24 +94,24 @@ test('cordis.patch.yml：宿主同款 schema 解析 + with(ctx) 求值，三个�
     return evaluate({ baseUrl }, node.__jsExpr)
   }
 
-  // 让 createRequire(baseUrl).resolve('dsh-bili-fenshen') 命中本包：宿主的 baseUrl 是 profile 目录，
-  // 插件在里面以 node_modules/dsh-bili-fenshen 存在。
+  // 让 createRequire(baseUrl).resolve('dsh-bili-tidewatch') 命中本包：宿主的 baseUrl 是 profile 目录，
+  // 插件在里面以 node_modules/dsh-bili-tidewatch 存在。
   // 不用临时 link 造 profile——Windows 上 junction 依赖权限且 Git Bash 会改写 cmd 参数；
   // 用本机已装好的 DSH profile（<家目录>/.dsh/profiles/*），都没有就跳过求值断言。
   const home = process.env.USERPROFILE || process.env.HOME || ''
   const isProfile = (dir) => {
     try {
-      return dir ? require.resolve('dsh-bili-fenshen', { paths: [dir] }) === join(pluginDir, 'index.js') : false
+      return dir ? require.resolve('dsh-bili-tidewatch', { paths: [dir] }) === join(pluginDir, 'index.js') : false
     } catch { return false }
   }
   const profileDir = (home
     ? ['desktop', 'web', 'headless'].map((n) => join(home, '.dsh', 'profiles', n)).filter(isProfile)
     : [])[0] ?? null
   if (!profileDir) {
-    t.skip('本机没有装着 dsh-bili-fenshen 的 profile 目录，跳过求值断言')
+    t.skip('本机没有装着 dsh-bili-tidewatch 的 profile 目录，跳过求值断言')
     return
   }
-  assert.equal(require.resolve('dsh-bili-fenshen', { paths: [profileDir] }), join(pluginDir, 'index.js'), 'profile 里解析到的必须是本仓库插件')
+  assert.equal(require.resolve('dsh-bili-tidewatch', { paths: [profileDir] }), join(pluginDir, 'index.js'), 'profile 里解析到的必须是本仓库插件')
 
   const command = run('command', cfg.command, profileDir)
   const args = run('args', cfg.args, profileDir)

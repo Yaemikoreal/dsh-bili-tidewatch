@@ -1,5 +1,5 @@
 /**
- * dsh-bili-fenshen —— Client 半部（单文件控制台 · v5）
+ * dsh-bili-tidewatch —— Client 半部（单文件控制台 · v5）
  *
  * 注册：sidebar.panellist（图标）+ main（控制台页面）+ settings.section（瘦身版）
  * 结构：
@@ -19,7 +19,7 @@
  * 兼容：新字段全部 ??/|| 兜住；老 initialTab id 走 TAB_ALIAS；SSE 不可用时降级轮询。
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-bili-fenshen',
+  id: 'dsh-bili-tidewatch',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -27,7 +27,7 @@ window.__ModuleLoader__.load({
     /* ═══════════════════════ §0 常量 ═══════════════════════ */
 
     const PANEL_ID = 'bili-fenshen'
-    const TAG_ID = 'dsh-bili-fenshen/console.css'
+    const TAG_ID = 'dsh-bili-tidewatch/console.css'
     const API = '/api/bili-fenshen'
 
     const T = {
@@ -1064,7 +1064,7 @@ window.__ModuleLoader__.load({
       if (typeof document === 'undefined') return
       if (document.querySelector(`style[data-plugin-css="${TAG_ID}"]`)) return
       const tag = document.createElement('style')
-      tag.dataset.plugin = 'dsh-bili-fenshen'
+      tag.dataset.plugin = 'dsh-bili-tidewatch'
       tag.dataset.pluginCss = TAG_ID
       tag.textContent = STYLE
       document.head.appendChild(tag)

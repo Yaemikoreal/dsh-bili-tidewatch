@@ -42,7 +42,7 @@ writeFileSync(join(home, 'seen.md'), [
 
 // 日志 fixture：宿主事件 + 推理原文混杂
 writeFileSync(join(home, 'duty.log'), [
-  `[${iso(6 * H)}] dsh-bili-fenshen host 已激活`,
+  `[${iso(6 * H)}] dsh-bili-tidewatch host 已激活`,
   'Let me check the subtitle first, then decide.',
   `[${iso(1 * H)}] 值班轮结束（web，code=0）`,
   '',

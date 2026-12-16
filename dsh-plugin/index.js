@@ -1,5 +1,5 @@
 /**
- * dsh-bili-fenshen —— Host 半部
+ * dsh-bili-tidewatch —— Host 半部
  *
  * 值班调度：定时/手动拉起 headless dsh 会话，按章程混迹B站（看/评/赞/动态）。
  * 设计移植自 dsh-bili-scroll 的成熟模式（详见各处注释），行为集按本项目章程适配。
@@ -2117,7 +2117,7 @@ export function apply(ctx, config) {
   hbTimer.unref?.()
   disposers.push(() => { try { clearInterval(hbTimer) } catch { /* 兜住 */ } })
 
-  log(`dsh-bili-fenshen host 已激活（home=${HOME}，autoDuty=${!!effCfg().autoDuty}，profileRoot=${PROFILE_ROOT || '（无）'}）`)
+  log(`dsh-bili-tidewatch host 已激活（home=${HOME}，autoDuty=${!!effCfg().autoDuty}，profileRoot=${PROFILE_ROOT || '（无）'}）`)
 
   // ── 批次 2：启动时自愈 JS→Python 导出（缺失/损坏/过期才重导；失败不阻断启动） ──
   try {
