@@ -1,5 +1,5 @@
 /**
- * dsh-bili-fenshen —— Host 半部
+ * dsh-bili-tidewatch —— Host 半部
  *
  * 值班调度：定时/手动拉起 headless dsh 会话，按章程混迹B站（看/评/赞/动态）。
  * 设计移植自 dsh-bili-scroll 的成熟模式（详见各处注释），行为集按本项目章程适配。
@@ -31,8 +31,9 @@ import { createApiHandler, sameOriginGuard } from './lib/api.js'
 import { createPersonaRoutes, PERSONA_ROUTE_PATHS } from './lib/persona-routes.js'
 import { effectiveConfig, writeOverride, extractConfigBlock, pickReasoningEffort, normalizeScheduleFields, FIELDS } from './lib/config.js'
 import { fetchAccount } from './lib/account.js'
-import { fetchReplyNotifs, toReplyIn, roundIdForReply, repliedTargetsFromLedger } from './lib/replies.js'
-import { seenListFromLedger } from './lib/seen.js'
+import { fetchReplyNotifs, toReplyIn, roundIdForReply } from './lib/replies.js'
+// ⭐ Batch 3（PLAN-2026-12-09）：轮末从账本确定性渲染日报与判重档案（替代模型手写 + 正则回填）
+import { renderRoundReport, renderSeenLines, seenHasRound, reportHasRound } from './lib/report-render.js'
 import { buildOverview as buildOverviewData, countToday, windowPool } from './lib/overview.js'
 import { createOverviewHub } from './lib/realtime.js'
 // ⭐ 自动值班排班（纯逻辑）：tick 的「该不该现在跑」与概览的「下一轮」共用同一套口径
@@ -562,9 +563,68 @@ const stubReportIfMissing = (code) => {
   } catch (e) { log(`补占位报告失败：${e?.message ?? e}`) }
 }
 
-/* ───────────────────────── 报告兜底回填（设计文档 §4.3） ───────────────────────── */
+/* ───────────────────────── 轮末收尾（PLAN-2026-12-09-PROMPT-OFFLOAD Batch 3） ───────────────────────── */
 
-const backfillFromReport = (roundId) => {
+/**
+ * 兜底 reply-scan：本轮有 view、没有主动接话相关事件、且子进程确实调过 bili_comments，
+ * 但轮末账本里连一条 reply-scan 都没有（多数是超时强杀，没走到 MCP 的 atexit）⇒ 按已看过视频补 skipped。
+ * 只补账本的"扫描口径"，不改内容决策（接不接由模型决定，这里只记"扫过没接"）。
+ */
+const backfillAutoScans = (roundId) => {
+  if (!roundId) return
+  try {
+    const events = readLedger()
+    const mine = events.filter((e) => e && e.round === roundId)
+    if (!mine.some((e) => e.type === 'view')) return
+    if (mine.some((e) => e.type === 'reply-scan' || (e.type === 'reply-out' && e.kind === 'proactive'))) return
+    const stats = live.snapshot?.()
+    if (!((stats?.tools?.bili_comments ?? 0) > 0)) return
+    const seen = new Set(mine.filter((e) => e.type === 'reply-scan').map((e) => e.bvid))
+    const fresh = []
+    for (const e of mine) {
+      if (e.type !== 'view' || !e.bvid || seen.has(e.bvid)) continue
+      seen.add(e.bvid)
+      fresh.push({ t: new Date().toISOString(), round: roundId, type: 'reply-scan', bvid: e.bvid,
+        candidates: [], decision: 'skipped', reason: 'auto-scanned-host' })
+    }
+    if (fresh.length) {
+      appendEvents(LEDGER_FILE, fresh)
+      log(`兜底补写 reply-scan ${fresh.length} 条（round=${roundId}）`)
+    }
+  } catch (e) { log(`兜底 reply-scan 失败：${e?.message ?? e}`) }
+}
+
+/** 幂等追加日报段：该 round 已写过就不重复（文件名 = 本地日期）。 */
+const appendReportSection = (text, roundId) => {
+  if (!text || !roundId) return
+  try {
+    const f = join(OUT_DIR, `${dayKey()}.md`)
+    const old = existsSync(f) ? readFileSync(f, 'utf8') : ''
+    if (reportHasRound(old, roundId)) return
+    const head = old ? '' : `# ${dayKey()}\n\n`
+    const sep = !old || old.endsWith('\n\n') ? '' : (old.endsWith('\n') ? '\n' : '\n\n')
+    appendFileSync(f, `${head}${sep}${text.trim()}\n\n`, 'utf8')
+  } catch (e) { log(`追加日报失败：${e?.message ?? e}`) }
+}
+
+/** 幂等追加判重档案行：轮次标记已存在就不重复。 */
+const appendSeenSection = (text, roundId) => {
+  if (!text || !roundId) return
+  try {
+    const f = join(HOME, 'seen.md')
+    const old = existsSync(f) ? readFileSync(f, 'utf8') : ''
+    if (seenHasRound(old, roundId)) return
+    const sep = !old || old.endsWith('\n') ? '' : '\n'
+    appendFileSync(f, `${sep}${text}\n`, 'utf8')
+  } catch (e) { log(`追加判重档案失败：${e?.message ?? e}`) }
+}
+
+/* ───────────────────────── 旧的报告兜底回填（设计文档 §4.3；2026-12-09 起值班链路不再调用） ─────────────────────────
+ * 保留实现与 test/report.test.js 的解析函数（老账本仍可能需要人工回填一次），但轮末已改为
+ * 「账本 → report-render 确定性渲染」。不要在新代码里再调用它：模型不再写报告，回填只会重复记账。
+ */
+
+export const backfillFromReport = (roundId) => {
   try {
     const existing = readLedger()
     const day = dayKey()
@@ -678,8 +738,11 @@ const resolveEffectiveModel = async (cfg) => {
  * 本轮值班轮的 MCP 工具白名单（`BILI_MCP_TOOLS`）。
  *
  * 为什么要单独抽出来：老用户的 `dutyTools` 是**冻结列表**，新增工具不补进去 = 线上模型永远调不到
- * （W6-1 的 `bili_persona_lore`、本轮的 `bili_feed` / `bili_ledger_append` / `bili_report_append`
- * 都是这么补进来的）。抽成纯函数后可以直接单测，不用起宿主。
+ * （W6-1 的 `bili_persona_lore`、`bili_feed` 都是这么补进来的）。抽成纯函数后可以直接单测，不用起宿主。
+ *
+ * 2026-12-09（PLAN-2026-12-09-PROMPT-OFFLOAD）：记账 / 报告改由 MCP 旁路自动完成、日报由宿主
+ * 轮末确定性渲染，值班轮**不再**给 `bili_ledger_append` / `bili_report_append`——工具层隐藏，
+ * Python 侧的 `@_gated_tool` 定义保留（全量注册与非值班模式仍可用）。
  *
  * @param {object} cfg 生效配置
  * @returns {string[]} 工具名列表（去重、保持顺序）
@@ -697,9 +760,10 @@ export const dutyToolList = (cfg) => {
   if (cfg?.growthEnable !== false) add('bili_persona_note')
   // W6-1 见闻正文按需读：不给的话线上模型永远调不到这个工具
   add('bili_persona_lore')
-  // 2026-10-29（§16.5-1/2）：内容源一次拉齐 + 宿主侧记账/报告（省调用、免手写 JSONL/Markdown）
-  add('bili_feed', 'bili_ledger_append', 'bili_report_append')
-  return list
+  // 2026-10-29（§16.5-1）：内容源一次拉齐（省调用）
+  add('bili_feed')
+  // 老用户冻结列表里可能还写着手动记账/报告工具：一律剔除（自动化后它们已不该出现在值班轮）
+  return list.filter((t) => t !== 'bili_ledger_append' && t !== 'bili_report_append')
 }
 
 const buildOverlay = (cfg, em, roundId = '') => {
@@ -744,6 +808,12 @@ const buildOverlay = (cfg, em, roundId = '') => {
   const venvPython = VENV_PYTHON.replace(/\\/g, '/')
   const serverPy = join(PROJECT_ROOT, 'mcp_server.py').replace(/\\/g, '/')
   const tools = dutyToolList(cfg)
+  // ⭐ 2026-12-09（PLAN-2026-12-09-PROMPT-OFFLOAD Batch 1）：值班自动化开关随 overlay 透传给 MCP，
+  //    读工具自动判重/过滤、写工具旁路记账全部只在这组环境变量下生效（人类交互式调用行为不变）。
+  //    YAML 单引号标量里单引号要写两遍（''），换行/制表符一律压成空格。
+  const yamlStr = (v) => String(v ?? '').replace(/\r?\n|\t/g, ' ').replace(/'/g, "''")
+  const avoidList = (Array.isArray(cfg?.avoidList) ? cfg.avoidList : [])
+    .map((x) => String(x ?? '').trim()).filter(Boolean)
   yml.push(
     '- insert:',
     '    - id: bili-fenshen-duty-mcp',
@@ -761,6 +831,10 @@ const buildOverlay = (cfg, em, roundId = '') => {
     //    （那是 spawn 之后另打的时间戳，与 prompt 里的 roundId 差 1s+）⇒ 同一轮出现两个 round 值，
     //    所有按 round 对账/去重的逻辑全部失灵。现在直接把本轮 roundId 注进来，MCP 优先读它。
     `          BILI_FENSHEN_ROUND_ID: '${String(roundId || '').replace(/'/g, "''")}'`,
+    "          BILI_AUTO_LEDGER: '1'",
+    "          BILI_DUTY_AUTO_FILTER: '1'",
+    `          BILI_BAN_REPEAT: '${cfg?.banRepeat !== false ? '1' : '0'}'`,
+    `          BILI_AVOID_LIST: '${yamlStr(JSON.stringify(avoidList))}'`,
     "          PYTHONUTF8: '1'",
     "          PYTHONIOENCODING: 'utf-8'",
     '',
@@ -852,8 +926,8 @@ export const buildDutyPrompt = (cfg, roundId, ledgerEvents = []) => {
   //   - `degrade` 非空 = 超软线后的**二次编译**（W1-5），只砍见闻/示例/状态，**L0 尾注永远保留**。
   // ⭐ W4-2b：人设编译链（状态 / 记忆 / 体检）只看近两周 —— 传全量账本进去等于每轮多一次 O(n) 扫描
   //    （Lead 的实现里 resolvePersona 会跑 buildCheckup，扫全量取近 14 天 ≤20 条）。
-  //    ⚠️ 只裁「人设/体检」这一路；下面的「已看过清单 / 已回复清单」仍用**全量** ledgerEvents
-  //       （判重需要更早历史，lib/seen.js 自己按 14 天窗口算，别在这里提前裁）。
+  // ⭐ 2026-12-09（PLAN-2026-12-09-PROMPT-OFFLOAD Batch 4）：判重/记账已全部下沉到 MCP 工具层，
+  //    这里不再注入「已看过清单 / 已回复清单 / 不看清单明细 / 报告与账本契约」——`ledgerEvents` 参数仅为兼容旧调用方保留。
   const personaEvents = windowPool(ledgerEvents, new Date(), 14)
   const personaOnce = (degrade = []) =>
     resolvePersona({ cfg, events: personaEvents, roundId, modes: 'card', degrade })
@@ -865,57 +939,36 @@ export const buildDutyPrompt = (cfg, roundId, ledgerEvents = []) => {
   const kws = Array.isArray(cfg?.keywords) ? cfg.keywords.filter(Boolean) : []
   const uids = Array.isArray(cfg?.followUids) ? cfg.followUids.filter(Boolean) : []
   const avoid = Array.isArray(cfg?.avoidList) ? cfg.avoidList.map((x) => String(x ?? '').trim()).filter(Boolean) : []
-  // ⭐ 已看过清单：宿主从账本算好的硬判重（设计文档 2026-10-27-proactive-reply-dedup §4）
-  const seenBvs = seenListFromLedger(ledgerEvents)
-  // ⭐ 已回复清单：宿主从账本算好（接话 + 跟进都算），命中就别再回同一条
-  //    （「同一 target rpid 只回一次」只能靠它落地；跟进目标 2026-10-29 前不在清单里，
-  //     导致上一轮刚回过的评论下一轮又被回一遍——Aria 楼连回 2 次的根因）。
-  const repliedMine = repliedTargetsFromLedger(ledgerEvents, { days: 14 })
-  const report = cfg?.reportLevel === 'off'
-    ? '本轮不写日报文件，只把做过的动作记进判重表。'
-    : cfg?.reportLevel === 'brief'
-      ? `日报写到 ${join(OUT_DIR, dayKey() + '.md')}（薄版：每条一两行）。`
-      : `报告写到 ${join(OUT_DIR, dayKey() + '.md')}（完整版；已有内容追加到末尾）。`
 
   // ⭐ 默认禁令开关：true=生效（不传 = 生效），false=本轮不执行。用户可在控制台改。
+  // 演员脑：开关只留「工具没接管、得靠你自觉」的那几条——判重/过滤已由工具硬拦，不再复述。
   const on = (v) => v !== false
-  const flag = (v, onText, offText) => (on(v) ? `✅ ${onText}` : `⛔ ${offText}`)
+  const flag = (v, onText) => (on(v) ? `✅ ${onText}` : '⛔ 本轮不执行')
   const switchLines = [
-    `- 不透露隐私（账号 / 机器路径 / 用户名 / 聊天内容）：${flag(cfg?.banPrivacy, '生效', '已关闭 —— 本轮不做这条限制')}`,
-    `- 不冒充任何真实存在的人：${flag(cfg?.banImpersonation, '生效', '已关闭 —— 本轮不做这条限制')}`,
-    `- 不碰争议话题（立场 / 性别 / 地域 / 引战）：${flag(cfg?.banControversy, '生效', '已关闭 —— 本轮自行判断')}`,
-    `- 同视频只评一次 / 不刷屏 / 动态不连发：${flag(cfg?.banRepeat, '生效', '已关闭 —— 仍受配额与质量要求约束')}`,
-    `- 不接敏感请求（写代码 / 做作品 / 承诺任何事 / 贴隐私 / 与视频无关的请求）：${flag(cfg?.banReplyRefusal, '生效', '已关闭 —— 本轮自行判断')}`,
-    `- 纯文本感想动态：${on(cfg?.dynamicPureText) ? '✅ 允许（全天最多一条）' : '⛔ 不允许 —— 动态只发「分享视频 + 一句短评」'}`,
+    `- 不透露隐私：${flag(cfg?.banPrivacy, '生效')}`,
+    `- 不冒充真实存在的人：${flag(cfg?.banImpersonation, '生效')}`,
+    `- 不碰争议话题：${flag(cfg?.banControversy, '生效')}`,
+    `- 不接敏感请求（写代码 / 做作品 / 承诺 / 贴隐私 / 与视频无关）：${flag(cfg?.banReplyRefusal, '生效')}`,
   ]
-  // ⭐ 关注 UP 主：手动 UID 优先；没指定（或额外）时按「最常访问」拉常看的 UP 主
+  // 纯文本动态：只在允许时补一句「今天能发一条」，其余情况不必提。
+  if (on(cfg?.dynamicPureText)) switchLines.push('- 纯文本动态：✅ 允许（全天最多一条）')
+  // ⭐ 关注 UP 主：手动 UID 优先；没指定时按「最常访问」拉常看的 UP 主
   const followAuto = on(cfg?.followAuto)
-  const followWant = cfg?.followPerRound === undefined ? 8 : Math.max(0, Number(cfg.followPerRound) || 0)
-  // ⭐ 2026-10-29：「每轮抽查」是**想看多少**，不是「本轮必须逐个扫完多少」。
-  //    实测配置写成 40 时，模型在「先扫哪几个 UP」上反复权衡，20 次工具预算里先烧掉一截
-  //    （真实日志：40 个配置 → 只看了 4 个 UP，还多花了 2 次预算在纠结上）。
-  //    所以注入时收口到 8，并把「配置写了几」明说，别让模型自己算「40 个要扫到什么时候」。
+  // 2026-10-29：每轮抽查是「想看多少」不是「必须扫完多少」；收口到 8 个，别让模型自己算。
   const FOLLOW_PER_ROUND_MAX = 8
-  const followN = Math.min(followWant, FOLLOW_PER_ROUND_MAX)
+  const followN = Math.min(cfg?.followPerRound === undefined ? 8 : Math.max(0, Number(cfg.followPerRound) || 0), FOLLOW_PER_ROUND_MAX)
   const followParts = []
-  if (uids.length) followParts.push(`指定 UID：${uids.join('、')}（优先；用 bili_user_videos 逐个拉最新投稿，order=pubdate）`)
-  if (followAuto && followN > 0) {
-    const clampNote = followWant > followN
-      ? `（配置写的是 ${followWant}，但每轮工具预算只有 20 次 ⇒ 本轮就按前 ${followN} 个算，别试图扫完全部）`
-      : ''
-    followParts.push(`用 bili_followings 按「最常访问」排序（sort=attention，ps=50）拉我常看的 UP 主，取前 ${followN} 个${clampNote}`
-      + '（这些的最新投稿都看过/没有新的，就按顺序往后顺延取），再用 bili_user_videos 逐个拉最新投稿（order=pubdate）')
-  }
+  if (uids.length) followParts.push(`指定 UID：${uids.join('、')}`)
+  if (followAuto && followN > 0) followParts.push(`我常看的 UP 前 ${followN} 个`)
   const sourceLines = [
-    `  1. 订阅 UP 主的新投稿（${followParts.length ? followParts.join('；') : '自动拉关注已关闭且没指定 UID，跳过这一档'}）`,
-    `  2. 关键词搜索（${kws.length ? kws.join('、') + '，用 bili_search，近 7 天优先' : '未配置，跳过这一档'}）`,
-    `  3. 热门榜兜底（bili_hot_videos）`,
-  ]
-  const avoidBlock = avoid.length
-    ? '不看清单（命中任意一条就整条跳过：不读字幕、不点赞、不评论、不发动态；跳过理由写「不看清单：<命中条目>」）：\n'
-      + avoid.map((x, i) => `  ${i + 1}. ${x}`).join('\n')
-      + '\n  命中规则：BV 号完全相同 / UP 主名或 UID 命中 / 标题包含该词（不区分大小写）。'
-    : '不看清单：（空）'
+    `  1. 订阅 UP 主的新投稿${followParts.length ? `（${followParts.join('；')}）` : ''}`,
+    kws.length ? `  2. 关键词搜索（${kws.join('、')}，近 7 天优先）` : '',
+    '  3. 热门榜兜底',
+  ].filter(Boolean)
+  // 不看清单不再展开给模型：宿主经 overlay 注入 BILI_AVOID_LIST，MCP 读工具已自动剔除并记 skip。
+  const avoidNote = avoid.length
+    ? `- 不看清单已配置 ${avoid.length} 条，系统自动剔掉（你看到的就是过滤后的）。\n`
+    : ''
 
   // ⭐ W7-2 发言门控（轮级节奏闸）
   //    宿主确定知道的只有「我最近说了多少 / 离上次多久 / 有没有人回我」——这三件恰好是 §8.5 里
@@ -930,43 +983,22 @@ export const buildDutyPrompt = (cfg, roundId, ledgerEvents = []) => {
     : cfgCommentCap
 
   // 章程 + 本轮参数：与人设无关，先算好；人设降级后直接复用（不重算、不重读章程）
-  const head = `你是这个账号的用户本人——一个独立、有自己判断的普通网友。现在按自己的兴趣刷一轮B站，看到值得的留下点痕迹。`
+  const head = `你就是这个账号的主人。现在按自己的心情刷一轮 B 站：想看的看，有想说的就说两句，没劲就划走。`
   const rest = (charter
-    ? `\n===== 值班章程（<家目录> 已替换为真实路径）—— 严格按它执行 =====\n\n${charter}\n===== 章程结束 =====\n\n`
-    : `然后读章程 ${join(PROMPTS_DIR, 'duty.md')}（章程里的 <家目录> 指 ${HOME}），严格按它执行。\n\n`)
+    ? `\n===== 值班简报 =====\n\n${charter}\n===== 简报结束 =====\n\n`
+    : `然后读简报 ${join(PROMPTS_DIR, 'duty.md')}（简报里的 <家目录> 指 ${HOME}）。\n\n`)
     + `本轮参数：\n`
-    + `- 记账：本轮 round id = ${roundId}（账本 ${LEDGER_FILE} 事件的 round 字段用这个值）；账本绝对路径 = ${LEDGER_FILE}。\n`
-    + `- 报告：${report}\n`
     + `- 配额（全天总量）：挑中 ${quota} 条（今天已挑 ${picked} ⇒ 本轮最多再挑 ${left} 条）；`
-    + `评论 ${Math.max(0, Number(cfg?.commentsPerDay) || 0)} 条/天（今天已 ${q.comments}），本轮最多 ${commentCap} 条${commentCap < cfgCommentCap ? `（门控压过：原 ${cfgCommentCap} → ${commentCap}）` : ''}；`
+    + `评论 ${Math.max(0, Number(cfg?.commentsPerDay) || 0)} 条/天（今天已 ${q.comments}），本轮最多 ${commentCap} 条；`
     + `点赞 ${Math.max(0, Number(cfg?.likesPerDay) || 0)} 个/天（今天已 ${q.likes}）；`
     + `动态 ${Math.max(0, Number(cfg?.dynamicsPerDay) || 0)} 条/天（今天已 ${q.dynamics}）；`
     + `跟进回复本轮最多 ${Math.max(0, Number(cfg?.repliesPerRound) || 0)} 条。\n`
-    + `- 发言节奏（宿主算好、别自己数）：${describeRoundGate(speakGate)}\n`
-    + `- ⭐ 主动接话（**每轮硬步骤** + 可发 0..${Math.max(0, Number(cfg?.replyOthersPerRound ?? 2))} 条）：`
-    + `本轮**必须先做一次「接话扫描」**——从已拉到的热评里评估 ≥1 条能不能接，`
-    + `把结论写进报告的一行「接话扫描：…」，并向账本追加一条 reply-scan 事件；`
-    + `即使不接也要写（写「候选 0 / 全部不接 + 理由」），不写扫描 = 本轮不合规。`
-    + `扫描这一步**不占**「工具调用 ≤20」的预算；真接一条只多 1 次 bili_reply。`
-    + `可发上限 ${Math.max(0, Number(cfg?.replyOthersPerRound ?? 2))} 条（0 = 只扫描、不接）。\n`
-    + `- 已看过清单（宿主从账本算好，最近 14 天，命中 = 之前看过/评过/赞过/跳过过）：`
-    + (seenBvs.length ? `${seenBvs.join('、')}。\n`
-        + `  命中的候选**直接丢**：不读信息、不读字幕、不点赞不评论、不进报告、不记判重表（账本里本来就有，别再花任何调用）。\n`
-      : '（空——账本里还没有看过的记录，照常逐条判。）\n')
-    + `- ⭐ 已回复清单（宿主从账本算好，近 14 天，接话+跟进都在内；**回复任何评论前先对它：对方的 rpid 在清单里 = 我已经回过这条，永远不再回**；对方又发新话（新 rpid）才算新互动，新 rpid 可以回）：`
-    + ((repliedMine.proactive.length || repliedMine.followup.length)
-      ? `\n  - 接话（主动回过别人的评论）：${repliedMine.proactive.length ? repliedMine.proactive.map((x) => `${x.bvid}→对方 rpid ${x.parent}`).join('、') : '（无）'}。`
-        + `\n  - 跟进（回过别人对我说的）：${repliedMine.followup.length ? repliedMine.followup.map((x) => `${x.bvid}→对方 rpid ${x.parent}`).join('、') : '（无）'}。\n`
-      : '（空——最近没回复过任何人的评论，照常挑。）\n')
-    + `- 接话正确姿势：bili_comments 返回的每条热评都带 rpid；接话时 bili_reply 传 rpid=<对方一级评论 rpid>、root 留空`
-    + `（工具会自动把 root 置成 rpid、进楼中楼）；返回里的 rpid 是你自己的楼层，记进账本。\n`
-    + `- 内容源（按这个优先级拉；上一档挑够或没有可看的，再看下一档）：\n${sourceLines.join('\n')}\n`
-    + `- ${avoidBlock}\n`
-    + `- 本轮开关（与章程/人设冲突时以本节为准）：\n${switchLines.map((x) => '  ' + x).join('\n')}\n`
-    + `- 评论口吻：像普通观众随口一句——短、口语、只抓一个点。**收在情绪/问题/梗上，不要收在判断上**（「…欠得很」「…一下就说死了」这种判断句没人能接）；「原来 A 是 B」改写成「我以为 A，结果 B」；复述视频里的点必须再创作一层（场景复现/类比/追问），写不出就不发；别为「像人」而扩写。不要提「小号 / 分身 / 值班 / 运营 / 账号主人」。\n`
-    + `- 你的 MCP 工具带 bili- 前缀（如 bili_search / bili_subtitle / bili_reply / bili_like / bili_send_dynamic）。\n`
-    + `- 判重表 = ${join(HOME, 'seen.md')}（绝对路径，别写错地方）；归档 = ${join(DIGEST_DIR, dayKey().slice(0, 7) + '.md')}。\n`
-    + `- 完成后：报告（按章程契约）+ 判重表，最后用一句话汇报本轮做了什么。现在几点了自己看一眼系统时间。`
+    + `- 主动接话：从热评里挑值得接的进楼中楼（最多 ${Math.max(0, Number(cfg?.replyOthersPerRound ?? 2))} 条；0 = 本轮不接话）。\n`
+    + `- 想看什么，就从这些地方找（按顺序，够了就停）：\n${sourceLines.join('\n')}\n`
+    + avoidNote
+    + `- 已看过 / 已回复过 / 不看清单，系统已自动过滤、拦重复，你看到的就是过滤后的。\n`
+    + `- 本轮开关（与简报/人设冲突时以本节为准）：\n${switchLines.map((x) => '  ' + x).join('\n')}\n`
+    + `- 完成后用一两句话说说这一轮看了什么、聊了什么就行（系统已自动记账归档）。`
 
   const assemble = (res) => head + (res.before || '') + rest + (res.after || '')
   const assembleNoBefore = (res) => head + rest + (res.after || '')
@@ -1026,19 +1058,14 @@ export const buildDutyPrompt = (cfg, roundId, ledgerEvents = []) => {
   writePendingUsage(roundId, personaRes)
   if (personaRes.notes?.length) log(`人设：${personaRes.notes.join('；')}`)
 
-  // ⭐ W2-1：报告头一行「人设：whale@x（五块 · 合计；降级：…）」——宿主拼进「本轮参数」，模型照抄。
-  //    放在**降级之后**：报告要写的是"这一轮实际吃了什么"，不是编译前的原版。
+  // ⭐ W2-1：人设归因事件（「人设：whale@x（五块 · 合计；降级：…）」）。
+  //    2026-12-09（Batch 4）：不再拼进 prompt 让模型照抄——报告改由宿主从账本渲染，
+  //    这段信息经 `persona-inject` 事件进账本，report-render 渲染日报头时直接读取。
+  //    放在**降级之后**：要记的是"这一轮实际吃了什么"，不是编译前的原版。
   const injectEvent = buildPersonaInjectEvent({
     round: roundId, personaRes, guard, degraded,
     notes: droppedBefore ? ['dropped-before：为过硬线放弃前段身份，保 L0 尾注'] : [],
   })
-  if (injectEvent && prompt.includes('本轮参数：\n')) {
-    prompt = prompt.replace('本轮参数：\n', `本轮参数：\n- 人设（报告头照抄这一行）：${describePersonaInject(injectEvent)}\n`)
-    // 这一行也是 prompt 的一部分，重新过守卫（几十字符，超软线时也要被计入）
-    const gLine = guardPrompt(prompt)
-    if (gLine.level !== guard.level) log(`人设报告行把 prompt 推到 ${gLine.len} 字符（${gLine.level}）`)
-    guard = gLine
-  }
 
   // W2-1 归因的原始素材：这轮吃了哪版人设、块体量、守卫结果、降级动作
   lastPersonaInjectRecord = { roundId, personaRes, guard, degraded, droppedBefore, injectEvent, at: new Date().toISOString() }
@@ -1191,8 +1218,10 @@ const runDuty = async (why = 'manual') => {
       try { live.end({ code, durationMs }) } catch { /* 兜住 */ }
       try {
         const endedRound = currentRoundId
-        // 先按报告兜底回填（agent 忘写账本时，接话/评论仍能从报告里找回来），再盘点本轮
-        backfillFromReport(endedRound)
+        // ⭐ 2026-12-09（PLAN-2026-12-09-PROMPT-OFFLOAD）：账本已成为唯一事实源，**不再从报告正则回填**
+        //    （backfillFromReport 保留实现与单测，但值班链路不再调用——模型已不写报告，双源回填只会制造重复）。
+        //    兜底：模型扫过热评却来不及接话/记账就被超时强杀时，宿主按「有 view + 调过 bili_comments」补 reply-scan。
+        try { backfillAutoScans(endedRound) } catch (e) { log(`兜底 reply-scan 失败（不影响收尾）：${e?.message ?? e}`) }
         const stNow = readJson(STATE_FILE, {})
         const acc = roundAccounting(readLedger(), endedRound, { scanSince: Number(stNow.replyScanSince) || 0 })
         appendEvents(LEDGER_FILE, [{
@@ -1209,8 +1238,22 @@ const runDuty = async (why = 'manual') => {
         }
         // ⭐ 人设用量转正：本轮确认跑完，才把"摆到台面上的见闻/语料"记进冷却表
         commitPendingUsage(endedRound)
+        // ⭐ 确定性渲染（Batch 3）：从账本生成 out/<日期>.md 的一段与 seen.md 的档案行，幂等追加。
+        //    替代「模型手写报告 + 宿主正则回填」，out/ 永远有可追踪记录（空轮也会留一行状态说明）。
+        try {
+          const finalEvents = readLedger()
+          const reportText = renderRoundReport(endedRound, finalEvents, {
+            now: new Date(),
+            reportLevel: effCfg()?.reportLevel || 'full',
+            code,
+            durationMs,
+            roundError: roundTimedOut ? `硬超时（${Math.round(ROUND_TIMEOUT_MS / 60_000)} 分钟）被强杀` : (rawCode === 0 ? '' : `退出码 ${rawCode}`),
+            personaTag: acc.personaTag,
+          })
+          appendReportSection(reportText, endedRound)
+          appendSeenSection(renderSeenLines(endedRound, finalEvents), endedRound)
+        } catch (e) { log(`确定性渲染失败（不影响收尾）：${e?.message ?? e}`) }
       } catch (e) { log(`写 round-end 失败：${e?.message ?? e}`) }
-      stubReportIfMissing(code)
       rotateLogIfBig()
       bumpState({
         lastRunAt: new Date().toISOString(), lastWhy: why, lastCode: code, lastDurationMs: durationMs,
@@ -2074,7 +2117,7 @@ export function apply(ctx, config) {
   hbTimer.unref?.()
   disposers.push(() => { try { clearInterval(hbTimer) } catch { /* 兜住 */ } })
 
-  log(`dsh-bili-fenshen host 已激活（home=${HOME}，autoDuty=${!!effCfg().autoDuty}，profileRoot=${PROFILE_ROOT || '（无）'}）`)
+  log(`dsh-bili-tidewatch host 已激活（home=${HOME}，autoDuty=${!!effCfg().autoDuty}，profileRoot=${PROFILE_ROOT || '（无）'}）`)
 
   // ── 批次 2：启动时自愈 JS→Python 导出（缺失/损坏/过期才重导；失败不阻断启动） ──
   try {

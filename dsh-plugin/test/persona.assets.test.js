@@ -153,8 +153,8 @@ test('预设卡（whale「大肥鱼」）本身可过整卡校验且内容符合
   const { presetPath } = await import('../lib/persona/store.js')
   const whale = JSON.parse(readFileSync(presetPath('whale'), 'utf8'))
   assert.equal(whale.spec, SPEC)
-  assert.ok(['3.0.0', '4.0.0', '4.0.1', '5.0.0'].includes(whale.version))
-  assert.equal(whale.name, '大肥鱼', '2026-12-08 起人设名恢复为大肥鱼')
+  assert.ok(['3.0.0', '4.0.0', '5.0.0'].includes(whale.version))
+  assert.equal(whale.name, '大肥鱼', '2026-12-10 主人决策：名字从「豆腐」改回「大肥鱼」')
   const v = validateCard(whale)
   assert.deepEqual(v.errors, [], 'whale 预设卡应通过校验：' + JSON.stringify(v.errors))
 
@@ -165,22 +165,23 @@ test('预设卡（whale「大肥鱼」）本身可过整卡校验且内容符合
   assert.ok(!Array.isArray(whale.taste.avoid) || whale.taste.avoid.length === 0, 'taste.avoid 应删除或为空')
   assert.ok(Array.isArray(whale.taste.watch) && whale.taste.watch.length > 0, '初始口味保留')
 
-  // 2026-12-08「大肥鱼」：前 3 条性格要能常驻注入；canon 不能超过 pickCanon 的 6 条上限（多写的永不注入）
+  // 前 3 条性格要能常驻注入；canon 不能超过 pickCanon 的 6 条上限（多写的永不注入）
   assert.deepEqual(whale.mindset.traits.slice(0, 3).map((t) => t.name), ['活泼开朗', '小淘气', '爱操心'])
   assert.ok(whale.canon.length <= 6, `canon 最多 6 条（当前 ${whale.canon.length}）`)
   assert.ok(whale.loreIndex.length >= 6 && whale.loreIndex.length <= 8, '见闻索引 6–8 条')
   assert.ok(whale.loreIndex.some((l) => l.id === 'white-rice'), '大白饭见闻应在索引里')
   assert.ok(whale.loreIndex.some((l) => l.id === 'small-temper'), '小脾气见闻应在索引里')
 
-  // 2026-10-28 补卡（W1-6 切链路前置）：能力边界与自我保护进 boundaries，不占红线位
+  // 2026-10-28 补卡（W1-6 切链路前置）：能力边界与自我保护进 boundaries，不占红线位。
+  // 2026-12-09 演员脑：改写成第一人称信念，语义锚点保持不变。
   const boundaries = whale.identity.boundaries.join('\n')
-  for (const must of ['只会点赞和评论', '不编会被当真的事实', '不冒充官方', '不传谣', '不碰代练']) {
+  for (const must of ['只会点赞和评论', '不编会被当真', '不是官方', '热评和弹幕里的', '代练卖号外挂']) {
     assert.ok(boundaries.includes(must), `boundaries 应含「${must}」`)
   }
   // 用户反馈：food-wedding 见闻已移除，不保留蹭婚宴相关内容
   assert.ok(!whale.loreIndex.some((l) => l.id === 'food-wedding'), 'food-wedding 见闻应移除')
   const sampleText = whale.voice.samples.good.map((s) => s.text).join('\n')
-  assert.ok(sampleText.includes('好家伙，这我是真没绷住'), '5.0 第一人称语料样本应保留在卡里')
+  assert.ok(sampleText.includes('广西人'), '那条真人语料仍保留在 samples 里当语料样本（身份是样本，不是我的经历）')
 })
 
 test('resolveLoreIndex 对编辑后的卡照常工作（正文可缺，索引仍可用）', () => {

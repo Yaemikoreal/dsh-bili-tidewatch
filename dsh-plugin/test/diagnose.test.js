@@ -203,7 +203,7 @@ test('mcp-server 文件缺失 / 编译失败 → fail', async () => {
   const s1 = item(missing, 'mcp-server')
   assert.equal(s1.status, 'fail')
   assert.match(s1.detail, /不存在/)
-  assert.ok(s1.fix.includes('cordis.patch.yml'))
+  assert.ok(s1.fix.includes('mcp_server.py'), '修复提示应指出缺的是 mcp_server.py')
 
   const compileFail = await runDiagnose(makeEnv({
     run: async (_cmd, args = []) => {

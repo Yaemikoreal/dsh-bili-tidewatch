@@ -192,6 +192,15 @@ test('L7 禁用词：不命中 → 通过', () => {
   assert.equal(r.ok, true, JSON.stringify(r))
 })
 
+test('L9 学习笔记式「原来 A 是 B」→ warn（演员脑新增的门侧判据）', () => {
+  const hit = lint('原来这是怕吓到我们打的码')
+  assert.equal(hit.ok, false)
+  assert.ok(hit.codes.includes('L9'), JSON.stringify(hit))
+  // 「我以为…，结果…」是建议的改法，不该命中
+  const fixed = lint('我以为静止的，结果它自己在动')
+  assert.ok(!fixed.codes.includes('L9'), JSON.stringify(fixed))
+})
+
 /* ───────────────────────── 规则：单一事实来源 + 导出脚本 ───────────────────────── */
 
 test('buildLintRules：判据 / 上限 / 52k 基线 / active 语料全部由 JS 产出', () => {

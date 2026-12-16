@@ -61,7 +61,7 @@ test('W3-5：personaPrompt 支持 preset:<id>（走卡链路，不 legacy 直通
   const r = resolvePersona({ cfg: { personaPrompt: 'preset:whale' }, roundId: 'R1' })
   assert.equal(r.mode, 'card')
   assert.match(r.personaTag, /^whale@/)
-  assert.match(r.before, /===== 人设（whale@/)
+  assert.match(r.before, /===== 我记得的自己 =====/)
 })
 
 test('W3-5：personaPrompt 支持相对路径（按插件根解析）', () => {
@@ -92,7 +92,7 @@ test('卡模式：before 含身份与标签，after 含状态/手感/尾注', ()
 
   const r = resolvePersona({ cfg: {}, roundId: 'R1', now: new Date(2026, 9, 26, 15, 0) })
   assert.equal(r.mode, 'card')
-  assert.match(r.before, /人设（smoke@2\.0\.0 · 按这个来说话）/)
+  assert.match(r.before, /===== 我记得的自己 =====/)
   assert.match(r.before, /一个测试用的普通网友/)
   assert.match(r.before, /你的生活/)
   assert.match(r.after, /你这会儿的状态/)

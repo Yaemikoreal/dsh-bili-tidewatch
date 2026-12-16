@@ -53,12 +53,12 @@ test('快照：默认参数下 whale 的 c1 / c2 / 编译文本逐字节锁定',
 test('layers：c1 只放前段（core/lore + 结束标记），c2 只放后段（state/samples/tail）', () => {
   const card = whaleCard()
   const layer = buildLayers({ card, state: stateAt(card), bank: null, roundId: 'R1' })
-  assert.ok(layer.c1.startsWith('\n\n===== 人设（whale@'), 'c1 以身份标题起头')
+  assert.ok(layer.c1.startsWith('\n\n===== 我记得的自己 ====='), 'c1 以身份标题起头')
   assert.ok(layer.c1.endsWith('===== 人设结束 =====\n'), 'c1 以结束标记收尾')
   assert.ok(!layer.c1.includes('===== 你这会儿的状态 ====='), '状态不该进前段')
   assert.ok(layer.c2.startsWith('\n\n===== 你这会儿的状态 ====='), 'c2 以状态起头（贴生成点）')
   assert.ok(layer.c2.includes('===== 写之前，最后看几行 ====='), '尾注在最末尾段')
-  assert.ok(!layer.c2.includes('===== 人设（'), '身份不该进后段')
+  assert.ok(!layer.c2.includes('===== 我记得的自己 ====='), '身份不该进后段')
 })
 
 test('layers：不再返回 c3Hints 伪通道（批次 2：C3 = bili_persona_lore 工具）', () => {
@@ -84,19 +84,12 @@ test('modes：卡里 voice.modes 读出 评论 60 / 楼中楼 40 / 动态 60（P
     { comment: 120, reply: 30, dynamic: 50 })
 })
 
-test('P3 场域表：白天 60/40/60；凌晨与场域取更严（全 40，不把楼中楼放宽）', () => {
-  const modes = resolveModes(whaleCard())
-  const day = buildState(stateAt(whaleCard(), 15), { modes })
-  assert.match(day, /评论 60 \/ 楼中楼 40 \/ 动态 60 字封顶/)
-  assert.match(day, /现在最紧 40 字/)
-
-  const night = buildState(stateAt(whaleCard(), 2), { modes })
-  assert.match(night, /评论 40 \/ 楼中楼 40 \/ 动态 40 字封顶/, '凌晨必须按更严的 40')
-  assert.ok(!/评论 60/.test(night), '凌晨不能把评论放宽到 60')
-
-  // 旧口径（不传 modes）保持原样：单一上限 + 时段取更严
-  assert.match(buildState(stateAt(whaleCard(), 15), { maxChars: 100 }), /这条按 100 字以内来。/)
-  assert.match(buildState(stateAt(whaleCard(), 2), { maxChars: 100 }), /这条按 40 字以内来。/)
+test('P3 状态（演员脑）：不再注入场域字数表——字数口径归质量门', () => {
+  const day = buildState(stateAt(whaleCard(), 15))
+  assert.ok(!day.includes('字封顶'), '字数表已移出 prompt')
+  assert.ok(!day.includes('字以内'), '旧口径字数也已移出')
+  // 只留心情/时间
+  assert.match(day, /时段：|今天/)
 })
 
 test('effectiveModes：时段上限与场域上限取 min，永不放宽', () => {
@@ -105,38 +98,31 @@ test('effectiveModes：时段上限与场域上限取 min，永不放宽', () =>
   assert.deepEqual(effectiveModes(resolveModes(whaleCard()), null), { comment: 60, reply: 40, dynamic: 60 })
 })
 
-test('P5 尾注：固定 3 行（收尾方式 / 自检 / 红线）', () => {
-  const modes = resolveModes(whaleCard())
-  const tail = buildTail(whaleCard(), { modes })
+test('P5 尾注（演员脑）：兴趣优先 + 红线两句，自审/场域/剧场行全部移出', () => {
+  const tail = buildTail(whaleCard())
   const lines = tail.split('\n')
-  // 批次 3：尾注收敛为 3 行，不再随卡内兴趣/场域/venues 膨胀
-  assert.equal(lines.length, 3, '固定 3 行')
-  assert.match(lines[0], /^1\) 别收在判断上/)
-  assert.match(lines[1], /^2\) 第一句单独拿出来/)
-  assert.match(lines[2], /^3\) 红线：/)
-  assert.ok(lines[0].includes(whaleCard().behaviorStyle.interestFirst), 'interestFirst 并入第 1 行，不另起一行')
-  assert.ok(!tail.includes('剧场分层'), '旧场域分层行已删除')
-  // 尾注不写具体句子，仍然成立
+  assert.equal(lines.length, 2, '兴趣优先 + 红线')
+  assert.match(lines[0], /看兴趣|不凑/)
+  assert.match(lines[1], /死也不碰/)
+  assert.ok(!tail.includes('剧场分层'), '剧场分层已移出（venue 由工具侧按视频领域定）')
+  assert.ok(!tail.includes('字封顶'), '字数口径已移出')
   for (const s of whaleCard().voice.samples.good) assert.ok(!tail.includes(s.text))
 })
 
-test('编译 modes：80 字楼中楼按 40 判超限（P3 与尾注都钉 40）', () => {
+test('演员脑：字数口径完全不进 prompt（改由质量门按卡 voice.modes 判）', () => {
   const card = whaleCard()
-  const out = compilePersona(card, { state: stateAt(card), bank: null, roundId: 'R-modes', modes: resolveModes(card) })
-  assert.match(out.text, /楼中楼 40/)
-  assert.match(out.text, /评论 60/)
-  assert.match(out.text, /动态 60/)
-  // 旧口径那行不该再出现（避免"口径两套"）
-  assert.ok(!out.text.includes('这条按 100 字以内来'))
+  const out = compilePersona(card, { state: stateAt(card), roundId: 'R-modes' })
+  assert.ok(!/\d+ 字封顶/.test(out.text), '不再有场域字数表')
+  assert.ok(!out.text.includes('字以内'), '不再有单一字数口径')
 })
 
 /* ───────────────────────── W1-3：卡内 render.budget / render.position ───────────────────────── */
 
 test('预算：读卡优先，缺项回落 budget.js 缺省；内置卡显式覆盖项生效', () => {
   assert.deepEqual({ ...resolveBudget(smokeCard()) }, { ...BUDGET })
-  // v3「大肥鱼」卡：见闻从 3 条扩到 7 条，还要留下「调 bili_persona_lore 取正文」那行提示，
+  // v3「豆腐」卡：见闻从 3 条扩到 7 条，还要留下「调 bili_persona_lore 取正文」那行提示，
   // lore 预算显式提到 450（缺省仍是 300；其它块不变）。见 whale.card.json 的 render.budget。
-  assert.deepEqual({ ...resolveBudget(whaleCard()) }, { ...BUDGET, core: 1560, lore: 450 })
+  assert.deepEqual({ ...resolveBudget(whaleCard()) }, { ...BUDGET, lore: 450 })
   const custom = smokeCard()
   custom.render.budget = { ...custom.render.budget, core: 120 }
   const eff = resolveBudget(custom)
@@ -153,8 +139,8 @@ test('位置：render.position 决定 c1/c2 归属（core 挪后、tail 挪前�
   const card = smokeCard()
   card.render.position = { core: 'after-params', tail: 'before-charter' }
   const layer = buildLayers({ card, state: stateAt(card), bank: null, roundId: 'R-pos' })
-  assert.ok(!layer.c1.includes('===== 人设（'), 'core 挪走后 c1 不再有身份标题')
-  assert.ok(layer.c2.includes('===== 人设（'), 'core 出现在后段')
+  assert.ok(!layer.c1.includes('===== 我记得的自己 ====='), 'core 挪走后 c1 不再有身份标题')
+  assert.ok(layer.c2.includes('===== 我记得的自己 ====='), 'core 出现在后段')
   assert.ok(layer.c1.includes('===== 写之前，最后看几行 ====='), 'tail 挪到前段')
   assert.ok(!layer.c2.includes('===== 写之前，最后看几行 ====='))
 })
@@ -172,29 +158,26 @@ test('降级默认空数组 ⇒ 与不传完全相同（opt-in，回滚只需不
   assert.deepEqual(degradationPlan('over'), ['lore:drop', 'samples:drop', 'state:shrink'])
 })
 
-test('warn 级降级：见闻索引 8→5、示例 4→2，尾注/身份不动', () => {
+test('warn 级降级：见闻索引 8→5，尾注/身份不动', () => {
   const card = whaleCard()
   card.loreIndex = Array.from({ length: 8 }, (_, i) => ({ id: `wish-${i}`, keys: ['触动'], oneLine: `第 ${i + 1} 条见闻摘要` }))
   const full = compilePersona(card, { state: stateAt(card), bank: null, roundId: 'R' })
-  const shrunk = compilePersona(card, { state: stateAt(card), bank: null, roundId: 'R', degrade: ['lore:shrink', 'samples:half'] })
-  assert.equal(shrunk.degraded.length, 2)
+  const shrunk = compilePersona(card, { state: stateAt(card), bank: null, roundId: 'R', degrade: ['lore:shrink'] })
+  assert.deepEqual(shrunk.degraded, ['lore:shrink'])
   assert.ok(shrunk.blocks.lore.len < full.blocks.lore.len, '见闻索引应缩短')
-  assert.ok(shrunk.blocks.samples.len < full.blocks.samples.len, '示例应减半')
-  assert.equal(shrunk.blocks.tail.text, full.blocks.tail.text, 'L0 尾注一个字节都不能变')
+  assert.equal(shrunk.blocks.tail.text, full.blocks.tail.text, '尾注一个字节都不能变')
   assert.ok(shrunk.used.loreIds.length <= 5, '冷却表只记真摆出来的 5 条')
 })
 
-test('over 级降级：lore/samples 丢掉、state 收缩，但尾注仍在（不再整段丢 after）', () => {
+test('over 级降级：lore 丢掉、state 收缩，但尾注仍在', () => {
   const card = whaleCard()
-  const recent = ['欠得很', '原来是他自己切的屏', '我看完就记住这个了']
-  const state = stateAt(card, 15, recent)
-  const full = compilePersona(card, { state, bank: null, roundId: 'R' })
-  const cut = compilePersona(card, { state, bank: null, roundId: 'R', degrade: ['lore:drop', 'samples:drop', 'state:shrink'] })
+  const state = stateAt(card, 15, ['欠得很', '原来是他自己切的屏', '我看完就记住这个了'])
+  const full = compilePersona(card, { state, bank: null, roundId: 'R', memoryText: '记得的事：吃过一碗饭' })
+  const cut = compilePersona(card, { state, bank: null, roundId: 'R', degrade: ['lore:drop', 'samples:drop', 'state:shrink'], memoryText: '记得的事：吃过一碗饭' })
   assert.equal(cut.blocks.lore.text, '')
-  assert.equal(cut.blocks.samples.text, '')
-  assert.ok(full.blocks.state.text.includes('最近说过：'))
-  assert.ok(!cut.blocks.state.text.includes('最近说过：'), 'state:shrink 丢掉"最近说过"列表')
-  assert.match(cut.blocks.state.text, /字封顶|这条按/, '状态主干（时段/欠账/字数）要保住')
+  assert.ok(full.blocks.state.text.includes('记得的事'), '记忆段在状态块里')
+  assert.ok(!cut.blocks.state.text.includes('记得的事'), 'state:shrink 丢掉记忆段')
+  assert.match(cut.blocks.state.text, /时段：|今天/, '状态心情主干仍要保住')
   assert.equal(cut.blocks.tail.text, full.blocks.tail.text, '尾注必须保留')
   assert.deepEqual(cut.degraded, ['lore:drop', 'samples:drop', 'state:shrink'])
 })
@@ -219,18 +202,14 @@ test('预览=实际：previewPersona 默认与 resolvePersona(modes:card) 用同
   const now = new Date(2026, 9, 26, 15, 0)
   const res = resolvePersona({ cfg: {}, roundId: 'R-eq', modes: 'card', now })
   assert.equal(res.mode, 'card')
-  assert.match(res.before + res.after, /评论 100 \/ 楼中楼 40 \/ 动态 60 字封顶/)
+  // 演员脑：场域字数已不进 prompt；res.modes 仍是宿主侧口径（质量门读同一份）
   assert.deepEqual(res.modes, resolveModes(card))
   assert.equal(res.c3Hints, undefined, '卡模式不再带 c3 伪通道')
 
   const pre = previewPersona({ card, events: [], roundId: 'R-eq', now })
-  assert.match(pre.text, /评论 100 \/ 楼中楼 40 \/ 动态 60 字封顶/, '预览必须和实际同一份场域表')
   assert.deepEqual(pre.modes, res.modes)
   assert.deepEqual(pre.budget, resolveBudget(card))
-
-  // 旧口径（显式 modes:null）仍可复现升级前行为
-  const legacy = resolvePersona({ cfg: {}, roundId: 'R-eq', now })
-  assert.match(legacy.before + legacy.after, /这条按 100 字以内来/)
+  assert.ok(pre.text.length > 0, '预览可用')
 })
 
 /* ───────────────────────── buildDutyPrompt：超软线二次编译（W1-5 接线） ───────────────────────── */
@@ -255,8 +234,8 @@ test('buildDutyPrompt：正常长度不降级，归因记录可用', async () =>
   assert.deepEqual(info.degraded, [])
   assert.equal(info.personaRes.mode, 'card')
   assert.match(p, /===== 写之前，最后看几行 =====/, '尾注在')
-  // buildDutyPrompt 用真实时钟 ⇒ 时段会把上限压到 40，所以这里只锁"场域表存在且三场域齐全"
-  assert.match(p, /字数：评论 \d+ \/ 楼中楼 40 \/ 动态 \d+ 字封顶/, '生产链路走卡内场域字数')
+  // 演员脑：字数表不再进 prompt
+  assert.ok(!p.includes('字封顶'), '场域字数表已移出 prompt')
 })
 
 test('buildDutyPrompt：超软线 → 二次编译降级，但尾注仍随 prompt 下发', async () => {
@@ -265,10 +244,14 @@ test('buildDutyPrompt：超软线 → 二次编译降级，但尾注仍随 promp
   const cardFile = join(HOME, 'persona', 'card.json')
   const { mkdirSync, writeFileSync } = await import('node:fs')
   mkdirSync(join(HOME, 'persona'), { recursive: true })
+
+  // prompt 瘦身后不再拼接任何清单正文（avoidList / seen / replied 都不进 prompt），
+  // 软线只能靠人设卡自己的体积顶：放大卡内预算 + 一段够长的身份背景，顶过 20000 软线。
+  // 多行背景（fitText 按整行保留，单行超预算会被整行丢掉）
+  card.identity.background = String(card.identity.background || '') + '\n' + Array.from({ length: 400 }, () => '字'.repeat(120)).join('\n')
+  card.render = { ...(card.render || {}), budget: { core: 30000, lore: 1200, state: 600, samples: 1200, tail: 300 } }
   writeFileSync(cardFile, JSON.stringify(card, null, 2), 'utf8')
   writeFileSync(join(HOME, 'persona', 'active.json'), JSON.stringify({ mode: 'file', path: cardFile }), 'utf8')
-
-  // 用超长不看清单把 prompt 顶过软线（1000 条 × ~15 字 ≈ +16k）
   const avoidList = Array.from({ length: 1000 }, (_, i) => `不看条目-${String(i).padStart(4, '0')}-标题党`)
   const cfg = {
     perDay: 5, commentsPerDay: 5, commentsPerRound: 2, likesPerDay: 10, dynamicsPerDay: 1, repliesPerRound: 2,
@@ -276,13 +259,11 @@ test('buildDutyPrompt：超软线 → 二次编译降级，但尾注仍随 promp
   }
   const p = buildDutyPrompt(cfg, 'R-warn')
   const info = getLastPersonaInject()
-  assert.ok(info.guard.level === 'warn' || info.guard.level === 'over', `应触发降级，实际 ${info.guard.level}`)
-  assert.ok(info.degraded.length > 0, '降级动作要记进返回值（W2-1 用）')
+  assert.ok(info.degraded.length > 0, `应触发降级，实际 degraded=${JSON.stringify(info.degraded)}`)
   assert.ok(info.degraded.every((a) => ['lore:shrink', 'samples:half', 'lore:drop', 'samples:drop', 'state:shrink', 'state:drop'].includes(a)))
   assert.match(p, /===== 写之前，最后看几行 =====/, '降级不许丢尾注（旧实现正是丢它）')
-  assert.match(p, /别收在判断上/, '尾注正文还在')
-  // 身份（C1）不一定保留（hard 线的最后安全阀），但章程/参数必须完整
-  assert.match(p, /值班章程/)
+  assert.match(p, /死也不碰/, '尾注正文还在')
+  // 身份（C1）不一定保留（hard 线的最后安全阀），但简报/参数必须完整
+  assert.match(p, /值班简报/)
   assert.match(p, /本轮参数：/)
-  assert.ok(p.length > 20000)
 })

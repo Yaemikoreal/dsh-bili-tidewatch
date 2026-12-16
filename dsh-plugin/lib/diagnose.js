@@ -215,10 +215,10 @@ const CHECKS = {
   async 'mcp-server'(env, { timeoutMs }) {
     const file = strOf(env?.paths?.mcpServer).trim()
     if (!file) {
-      return { status: 'fail', detail: '没有配置 MCP Server 文件路径（paths.mcpServer 为空）', fix: '确认项目根有 mcp_server.py，并在 cordis.patch.yml 的 bili-fenshen-mcp 行把 args 指向它' }
+      return { status: 'fail', detail: '没有配置 MCP Server 文件路径（paths.mcpServer 为空）', fix: '确认项目根有 mcp_server.py（cordis.patch.yml 的 bili-fenshen-mcp 行会从插件位置推导到它）' }
     }
     if (!need(env, 'exists')(file)) {
-      return { status: 'fail', detail: `MCP Server 文件不存在：${file}`, fix: '确认 mcp_server.py 在项目根；并在 cordis.patch.yml 的 bili-fenshen-mcp 行里把 args 指向它，然后重启 DSH' }
+      return { status: 'fail', detail: `MCP Server 文件不存在：${file}`, fix: '确认 mcp_server.py 在项目根（插件目录的上一级），然后重启 DSH' }
     }
     const py = strOf(env?.paths?.python).trim()
     if (!py) {
@@ -246,7 +246,7 @@ const CHECKS = {
       detail: list.length
         ? `MCP 连接里没有 bili 工具（当前共 ${list.length} 个工具）`
         : '没有检测到任何 MCP 工具（bili-fenshen 未连接）',
-      fix: '重启 DSH；若仍未注册，检查 cordis.patch.yml 的 bili-fenshen-mcp 行（command 要指 venv python，args 要指 mcp_server.py）',
+      fix: '重启 DSH；若仍未注册，检查 cordis.patch.yml 的 bili-fenshen-mcp 行（路径应指向插件同仓的 .venv 与 mcp_server.py）',
     }
   },
 
